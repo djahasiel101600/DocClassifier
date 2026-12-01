@@ -655,44 +655,46 @@ export function BatchScannerView({
   })();
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-[calc(1rem+env(safe-area-inset-bottom))]">
       {/* Mode Switcher Bar */}
-      <div className="bg-white border border-slate-200 rounded-md p-4 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="space-y-0.5">
           <div className="text-sm font-semibold text-slate-900">
             {intakeMode === 'handsfree'
               ? 'Continuous Hands-Free Intake Mode'
               : 'Standard Batch Cover Upload & Capture'}
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 leading-relaxed">
             {intakeMode === 'handsfree'
               ? 'Stick pre-printed QR stickers on covers, place under the overhead camera for hands-free auto-snap, and review only exceptions at the end.'
               : 'Drop bulk cover images or snap manually from a camera to index binders in parallel.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-md">
+        <div className="grid w-full grid-cols-2 gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg sm:flex sm:w-auto">
           <button
             type="button"
             onClick={() => setIntakeMode('handsfree')}
-            className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-11 px-2 sm:px-3 text-xs font-medium rounded transition-colors text-center ${
               intakeMode === 'handsfree'
                 ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Hands-Free Continuous Desk
+            <span className="sm:hidden">Hands-Free</span>
+            <span className="hidden sm:inline">Hands-Free Continuous Desk</span>
           </button>
           <button
             type="button"
             onClick={() => setIntakeMode('standard')}
-            className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-11 px-2 sm:px-3 text-xs font-medium rounded transition-colors text-center ${
               intakeMode === 'standard'
                 ? 'bg-white text-slate-900 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Standard Bulk Upload
+            <span className="sm:hidden">Bulk Upload</span>
+            <span className="hidden sm:inline">Standard Bulk Upload</span>
           </button>
         </div>
       </div>
@@ -700,8 +702,8 @@ export function BatchScannerView({
       {intakeMode === 'handsfree' ? (
         /* Hands-Free Continuous Desk Station */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-md p-5 flex flex-col justify-between gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Camera className="w-4 h-4 text-orange-600" />
                 <span className="text-sm font-semibold text-slate-900">
@@ -709,11 +711,11 @@ export function BatchScannerView({
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setAudioEnabled((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border ${
+                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 px-2.5 text-xs font-medium rounded-lg border ${
                     audioEnabled
                       ? 'border-slate-200 bg-white text-slate-800'
                       : 'border-slate-200 bg-slate-50 text-slate-400'
@@ -727,7 +729,7 @@ export function BatchScannerView({
                 <select
                   value={settleMs}
                   onChange={(e) => setSettleMs(Number(e.target.value))}
-                  className="px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                  className="min-h-11 w-full px-2.5 text-xs border border-slate-200 rounded-lg bg-white"
                   title="Stillness duration before auto-snap"
                 >
                   <option value={500}>Fast (0.5s still)</option>
@@ -739,7 +741,7 @@ export function BatchScannerView({
                   <button
                     type="button"
                     onClick={stopCamera}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    className="col-span-2 sm:col-span-1 inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
                   >
                     <VideoOff className="w-3.5 h-3.5" />
                     Stop
@@ -748,7 +750,7 @@ export function BatchScannerView({
                   <button
                     type="button"
                     onClick={startCamera}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-orange-600 text-white hover:bg-orange-700"
+                    className="col-span-2 sm:col-span-1 inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg bg-orange-600 text-white hover:bg-orange-700"
                   >
                     <Video className="w-3.5 h-3.5" />
                     Start Auto-Shutter
@@ -763,14 +765,14 @@ export function BatchScannerView({
               </div>
             )}
 
-            <div className="relative bg-slate-950 rounded-md overflow-hidden aspect-video max-h-64 flex items-center justify-center">
+            <div className="relative bg-slate-950 rounded-lg overflow-hidden aspect-[4/3] sm:aspect-video max-h-none sm:max-h-64 flex items-center justify-center">
               {cameraActive ? (
                 <>
                   <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
                   <div className="absolute inset-3 border border-dashed border-white/40 rounded pointer-events-none" />
-                  <div className="absolute bottom-2.5 left-3 right-3 px-3 py-1.5 rounded bg-slate-950/80 text-white text-xs flex items-center justify-between">
+                  <div className="absolute bottom-2 left-2 right-2 sm:bottom-2.5 sm:left-3 sm:right-3 px-2.5 py-2 sm:px-3 sm:py-1.5 rounded bg-slate-950/80 text-white text-[11px] sm:text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-0.5">
                     <span className="font-medium">{phaseBanner}</span>
-                    <span className="font-mono text-[11px] text-slate-300">Spacebar = manual snap</span>
+                    <span className="hidden sm:inline font-mono text-[11px] text-slate-300">Spacebar = manual snap</span>
                   </div>
                 </>
               ) : (
@@ -786,13 +788,13 @@ export function BatchScannerView({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
                 {cameraActive && (
                   <button
                     type="button"
                     onClick={handleCaptureCameraFrame}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-slate-900 text-white hover:bg-slate-800"
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800"
                   >
                     <Camera className="w-3.5 h-3.5" />
                     Manual Snap (Space)
@@ -801,7 +803,7 @@ export function BatchScannerView({
                 <button
                   type="button"
                   onClick={handleTestSampleStickeredCover}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-orange-600" />
                   Simulate Stickered Binder
@@ -809,7 +811,7 @@ export function BatchScannerView({
                 <button
                   type="button"
                   onClick={handleTestSampleShelfCard}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                 >
                   <QrCode className="w-3.5 h-3.5 text-slate-700" />
                   Simulate Shelf-Switch Card
@@ -822,7 +824,7 @@ export function BatchScannerView({
           </div>
 
           {/* Active Shelf Target & Desk Instructions */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-md p-5 flex flex-col justify-between gap-4">
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-4">
             <div className="space-y-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
@@ -884,7 +886,7 @@ export function BatchScannerView({
                 enqueueImages(e.dataTransfer.files);
               }
             }}
-            className="bg-white border border-dashed border-slate-300 rounded-md p-6 flex flex-col justify-between gap-4"
+            className="bg-white border border-dashed border-slate-300 rounded-xl p-4 sm:p-6 flex flex-col justify-between gap-4"
           >
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
@@ -913,7 +915,7 @@ export function BatchScannerView({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-orange-600 text-white hover:bg-orange-700 whitespace-nowrap"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 text-xs font-medium rounded-lg bg-orange-600 text-white hover:bg-orange-700"
               >
                 <FileUp className="w-3.5 h-3.5" />
                 Select Cover Images
@@ -921,7 +923,7 @@ export function BatchScannerView({
               <button
                 type="button"
                 onClick={handleLoadSampleCovers}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               >
                 <Sparkles className="w-3.5 h-3.5 text-orange-600" />
                 Test with 3 Sample Covers
@@ -929,8 +931,8 @@ export function BatchScannerView({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-md p-5 flex flex-col justify-between gap-4">
-            <div className="flex items-start justify-between gap-3">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                   <Camera className="w-4 h-4 text-slate-700" />
@@ -944,7 +946,7 @@ export function BatchScannerView({
                 <button
                   type="button"
                   onClick={stopCamera}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
                 >
                   <VideoOff className="w-3.5 h-3.5" />
                   Stop Camera
@@ -953,7 +955,7 @@ export function BatchScannerView({
                 <button
                   type="button"
                   onClick={startCamera}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800"
                 >
                   <Video className="w-3.5 h-3.5" />
                   Enable Camera
@@ -969,13 +971,13 @@ export function BatchScannerView({
 
             {cameraActive ? (
               <div className="space-y-2.5">
-                <div className="relative bg-slate-950 rounded overflow-hidden aspect-video max-h-52 flex items-center justify-center">
+                <div className="relative bg-slate-950 rounded-lg overflow-hidden aspect-[4/3] sm:aspect-video max-h-none sm:max-h-52 flex items-center justify-center">
                   <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
                 </div>
                 <button
                   type="button"
                   onClick={handleCaptureCameraFrame}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-md bg-orange-600 text-white hover:bg-orange-700"
+                  className="w-full min-h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold rounded-lg bg-orange-600 text-white hover:bg-orange-700"
                 >
                   <Camera className="w-4 h-4" />
                   Snap Cover Photo to OCR Queue
@@ -991,17 +993,17 @@ export function BatchScannerView({
       )}
 
       {/* Batch Defaults & Commit Bar */}
-      <div className="bg-white border border-slate-200 rounded-md p-4 flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
+      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 flex flex-col gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="min-w-0">
             <label className="block text-[11px] font-medium text-slate-600 mb-1">
               Batch Target Cabinet & Shelf
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex items-stretch gap-2">
               <select
                 value={defaultLocationId}
                 onChange={(e) => setDefaultLocationId(e.target.value ? Number(e.target.value) : '')}
-                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                className="min-h-11 min-w-0 flex-1 px-2.5 text-sm border border-slate-300 rounded-lg bg-white"
               >
                 <option value="">Unassigned</option>
                 {locations.map((loc) => (
@@ -1014,14 +1016,14 @@ export function BatchScannerView({
                 type="button"
                 disabled={queue.length === 0 || defaultLocationId === ''}
                 onClick={applyDefaultShelfToAll}
-                className="px-2.5 py-1.5 text-xs font-medium rounded border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap"
+                className="min-h-11 shrink-0 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-50"
               >
                 Apply to All Staged
               </button>
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-[11px] font-medium text-slate-600 mb-1">
               Intake Operator
             </label>
@@ -1029,13 +1031,13 @@ export function BatchScannerView({
               type="text"
               value={operatorName}
               onChange={(e) => setOperatorName(e.target.value)}
-              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded w-44"
+              className="min-h-11 w-full px-3 text-sm border border-slate-300 rounded-lg"
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="text-xs text-slate-600 tabular-nums">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+          <div className="text-xs text-slate-600 tabular-nums leading-relaxed">
             <span className="font-semibold text-emerald-700">{readyItems.length} ready</span>
             {scanningCount > 0 && <span className="ml-2 text-amber-700">· {scanningCount} scanning</span>}
             {unacknowledgedDupItems.length > 0 && (
@@ -1053,7 +1055,7 @@ export function BatchScannerView({
             type="button"
             disabled={readyItems.length === 0 || checkingDuplicates}
             onClick={() => runPreCommitDuplicateCheck(readyItems)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             {checkingDuplicates ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1067,7 +1069,7 @@ export function BatchScannerView({
             type="button"
             disabled={readyItems.length === 0 || committing || checkingDuplicates}
             onClick={() => handleCommitBatch(false)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+            className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
           >
             <Check className="w-3.5 h-3.5" />
             {committing ? 'Saving...' : `Commit ${readyItems.length} to Registry`}
@@ -1077,7 +1079,7 @@ export function BatchScannerView({
             type="button"
             disabled={readyItems.length === 0 || committing || checkingDuplicates}
             onClick={() => handleCommitBatch(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50 whitespace-nowrap"
+            className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50"
           >
             <Printer className="w-3.5 h-3.5" />
             Commit & Print QR Labels
@@ -1194,39 +1196,42 @@ export function BatchScannerView({
       )}
 
       {/* Staged OCR Queue with Exceptions-Only Filter */}
-      <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 rounded-md">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="p-3 sm:px-4 sm:py-2.5 border-b border-slate-200 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
+          <div className="flex w-full sm:w-auto items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 rounded-lg overflow-x-auto">
             <button
               type="button"
               onClick={() => setQueueFilter('all')}
-              className={`px-2.5 py-1 text-xs font-medium rounded tabular-nums ${
+              className={`min-h-10 shrink-0 px-2.5 text-xs font-medium rounded tabular-nums ${
                 queueFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              All Staged ({queue.length})
+              <span className="sm:hidden">All ({queue.length})</span>
+              <span className="hidden sm:inline">All Staged ({queue.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setQueueFilter('exceptions')}
-              className={`px-2.5 py-1 text-xs font-medium rounded tabular-nums ${
+              className={`min-h-10 shrink-0 px-2.5 text-xs font-medium rounded tabular-nums ${
                 queueFilter === 'exceptions'
                   ? 'bg-white text-red-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Exceptions Only ({exceptionItems.length})
+              <span className="sm:hidden">Exceptions ({exceptionItems.length})</span>
+              <span className="hidden sm:inline">Exceptions Only ({exceptionItems.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setQueueFilter('ready')}
-              className={`px-2.5 py-1 text-xs font-medium rounded tabular-nums ${
+              className={`min-h-10 shrink-0 px-2.5 text-xs font-medium rounded tabular-nums ${
                 queueFilter === 'ready'
                   ? 'bg-white text-emerald-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              High-Confidence ({highConfidenceReady.length})
+              <span className="sm:hidden">Ready ({highConfidenceReady.length})</span>
+              <span className="hidden sm:inline">High-Confidence ({highConfidenceReady.length})</span>
             </button>
           </div>
 
@@ -1234,7 +1239,7 @@ export function BatchScannerView({
             <button
               type="button"
               onClick={() => setQueue([])}
-              className="text-xs text-slate-500 hover:text-red-700"
+              className="min-h-11 px-2 text-xs text-slate-500 hover:text-red-700 self-end sm:self-auto"
             >
               Clear Queue
             </button>
@@ -1242,7 +1247,7 @@ export function BatchScannerView({
         </div>
 
         {visibleQueue.length === 0 ? (
-          <div className="px-6 py-12 text-center text-xs text-slate-500">
+          <div className="px-4 py-10 sm:px-6 sm:py-12 text-center text-xs text-slate-500 leading-relaxed">
             {queue.length === 0
               ? 'No cover pages staged yet. Start the auto-shutter camera, drop images, or click Simulate Stickered Binder.'
               : queueFilter === 'exceptions'
@@ -1254,11 +1259,11 @@ export function BatchScannerView({
             {visibleQueue.map((item) => {
               const hasException = isExceptionItem(item);
               return (
-                <div key={item.tempId} className="p-4 flex flex-col lg:flex-row gap-4 items-start">
+                <div key={item.tempId} className="p-3 sm:p-4 flex flex-row gap-3 sm:gap-4 items-start">
                   <img
                     src={item.previewDataUrl}
                     alt={item.fileName}
-                    className="w-24 h-32 object-cover rounded border border-slate-200 bg-slate-50 shrink-0"
+                    className="w-[72px] h-24 sm:w-24 sm:h-32 object-cover rounded-lg border border-slate-200 bg-slate-50 shrink-0"
                   />
 
                   <div className="flex-1 min-w-0 w-full space-y-3">
@@ -1317,7 +1322,7 @@ export function BatchScannerView({
                           <button
                             type="button"
                             onClick={() => updateItem(item.tempId, { ocrState: 'queued', ocrError: undefined })}
-                            className="inline-flex items-center gap-1 text-xs text-orange-700 hover:text-orange-800 font-medium"
+                            className="inline-flex min-h-11 items-center gap-1 px-2 text-xs text-orange-700 hover:text-orange-800 font-medium"
                           >
                             <RefreshCw className="w-3.5 h-3.5" />
                             Retry OCR
@@ -1326,7 +1331,7 @@ export function BatchScannerView({
                         <button
                           type="button"
                           onClick={() => removeItem(item.tempId)}
-                          className="p-1 text-slate-400 hover:text-red-600"
+                          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-red-600"
                           title="Remove from queue"
                           aria-label="Remove staged cover"
                         >
@@ -1365,14 +1370,14 @@ export function BatchScannerView({
                             <button
                               type="button"
                               onClick={() => updateItem(item.tempId, { duplicateAcknowledged: true })}
-                              className="font-medium text-amber-900 underline hover:text-slate-900"
+                              className="min-h-11 px-2 inline-flex items-center font-medium text-amber-900 underline hover:text-slate-900"
                             >
                               Keep anyway
                             </button>
                             <button
                               type="button"
                               onClick={() => removeItem(item.tempId)}
-                              className="font-medium text-red-700 underline hover:text-red-900"
+                              className="min-h-11 px-2 inline-flex items-center font-medium text-red-700 underline hover:text-red-900"
                             >
                               Remove
                             </button>
@@ -1390,7 +1395,7 @@ export function BatchScannerView({
                           type="text"
                           value={item.title}
                           onChange={(e) => updateItem(item.tempId, { title: e.target.value })}
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
                         />
                       </div>
                       <div>
@@ -1408,7 +1413,7 @@ export function BatchScannerView({
                             });
                           }}
                           placeholder="e.g. SDN LFPS RADAI"
-                          className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                          className="w-full min-h-11 px-3 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
                         />
                       </div>
                       <div>
@@ -1420,7 +1425,7 @@ export function BatchScannerView({
                           value={item.dateCoverage}
                           onChange={(e) => updateItem(item.tempId, { dateCoverage: e.target.value })}
                           placeholder="e.g. March 1-31, 2026"
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
                         />
                       </div>
                     </div>
@@ -1437,7 +1442,7 @@ export function BatchScannerView({
                               categoryId: e.target.value ? Number(e.target.value) : null,
                             })
                           }
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg bg-white"
                         >
                           <option value="">Uncategorized</option>
                           {categories.map((c) => (
@@ -1458,7 +1463,7 @@ export function BatchScannerView({
                               locationId: e.target.value ? Number(e.target.value) : null,
                             })
                           }
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg bg-white"
                         >
                           <option value="">Unassigned</option>
                           {locations.map((loc) => (
@@ -1476,7 +1481,7 @@ export function BatchScannerView({
                           type="text"
                           value={item.volumeInfo}
                           onChange={(e) => updateItem(item.tempId, { volumeInfo: e.target.value })}
-                          className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded"
+                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg"
                         />
                       </div>
                       <div>
@@ -1493,7 +1498,7 @@ export function BatchScannerView({
                             })
                           }
                           placeholder="Auto-assign on commit"
-                          className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-200 rounded"
+                          className="w-full min-h-11 px-3 text-sm font-mono border border-slate-200 rounded-lg"
                         />
                       </div>
                     </div>
