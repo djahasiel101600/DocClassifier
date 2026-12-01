@@ -12,7 +12,8 @@ services:
       NODE_ENV: production
       PORT: "3000"
       DB_PATH: /app/data/dolku-track.db
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openrouter/free}
     expose:
       - "3000"
     volumes:

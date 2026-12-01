@@ -5,7 +5,6 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { up as initialSchema } from './migrations/001-initial-schema.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -203,13 +202,13 @@ app.get('/api/covers/:filename', (req: Request, res: Response) => {
   res.sendFile(resolved);
 });
 
-// Server-side Gemini Vision Cover-Page OCR & Auto-Categorization
+// Server-side OpenRouter Vision Cover-Page OCR & Auto-Categorization
 app.post('/api/ocr/cover', async (req: Request, res: Response) => {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
     if (!apiKey) {
-      res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
+      res.status(503).json({
+        error: 'OPENROUTER_API_KEY is not configured on the server. Add it to the server environment.',
       });
       return;
     }
@@ -241,15 +240,6 @@ app.post('/api/ocr/cover', async (req: Request, res: Response) => {
       .map((c) => `- ${c.code_prefix}: ${c.name} (keywords: ${c.keywords})`)
       .join('\n');
 
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'Dolku Track',
-        },
-      },
-    });
-
     const prompt = `You are a physical records indexing specialist. Read this photograph or scan of a physical office binder cover page and extract its structured archival metadata accurately.
 
 Available document categories:
@@ -262,73 +252,130 @@ Instructions:
 4. Extract volume/part designation (e.g. "1 of 2", "Vol. 2", or "Single Volume" if unspecified).
 5. Pick the best matching category code_prefix from the list above (e.g., RADAI, RD, LFPS, COB, CARP, GEN).
 6. Transcribe key visible cover text into rawCoverText.
-7. Rate extraction confidence ("high", "medium", or "low") and explain briefly if blurry, handwritten, or partially obscured.`;
+7. Rate extraction confidence ("high", "medium", or "low") and explain briefly if blurry, handwritten, or partially obscured.
+Use an empty string for unknown fields. Return only the requested structured data.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType: normalizedMime,
-              data: cleanBase64,
+    const providerResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({
+        model: process.env.OPENROUTER_MODEL?.trim() || 'openrouter/free',
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            {
+              type: 'image_url',
+              image_url: {
+                url: `data:${normalizedMime};base64,${cleanBase64}`,
+                detail: 'auto',
+              },
+            },
+          ],
+        }],
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'binder_cover_metadata',
+            strict: true,
+            schema: {
+              type: 'object',
+              properties: {
+                title: { type: 'string', description: 'Canonical binder title from cover page.' },
+                unitCode: { type: 'string', description: 'Unit, office, or branch code if present.' },
+                seriesCode: { type: 'string', description: 'Document series or report code.' },
+                dateCoverage: { type: 'string', description: 'Date range or fiscal period covered.' },
+                volumeInfo: { type: 'string', description: 'Volume or part label such as 1 of 2.' },
+                suggestedCategoryPrefix: { type: 'string', description: 'Matching category code prefix.' },
+                rawCoverText: { type: 'string', description: 'Transcribed text visible on the cover.' },
+                confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+                confidenceReason: { type: 'string', description: 'Brief note on legibility or ambiguities.' },
+              },
+              required: [
+                'title',
+                'unitCode',
+                'seriesCode',
+                'dateCoverage',
+                'volumeInfo',
+                'suggestedCategoryPrefix',
+                'rawCoverText',
+                'confidence',
+                'confidenceReason',
+              ],
+              additionalProperties: false,
             },
           },
-          { text: prompt },
-        ],
-      },
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            title: { type: Type.STRING, description: 'Canonical binder title from cover page.' },
-            unitCode: { type: Type.STRING, description: 'Unit, office, or branch code if present.' },
-            seriesCode: { type: Type.STRING, description: 'Document series or report code.' },
-            dateCoverage: { type: Type.STRING, description: 'Date range or fiscal period covered.' },
-            volumeInfo: { type: Type.STRING, description: 'Volume or part label such as 1 of 2.' },
-            suggestedCategoryPrefix: { type: Type.STRING, description: 'Matching category code prefix.' },
-            rawCoverText: { type: Type.STRING, description: 'Transcribed text visible on the cover.' },
-            confidence: { type: Type.STRING, description: 'high, medium, or low' },
-            confidenceReason: { type: Type.STRING, description: 'Brief note on legibility or ambiguities.' },
-          },
-          required: ['title', 'suggestedCategoryPrefix', 'rawCoverText', 'confidence'],
         },
-      },
+        provider: { require_parameters: true },
+      }),
     });
 
-    const rawJson = (response.text ?? '{}').trim();
-    const parsed = JSON.parse(rawJson) as Record<string, string>;
+    const responseData: unknown = await providerResponse.json();
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+      value !== null && typeof value === 'object' && !Array.isArray(value);
+    const responseRecord = isRecord(responseData) ? responseData : null;
 
-    const title = (parsed.title || 'Untitled Physical Binder').trim();
-    const rawCoverText = (parsed.rawCoverText || '').trim();
-    const suggestedPrefix = (parsed.suggestedCategoryPrefix || '').trim();
+    if (!providerResponse.ok) {
+      const errorRecord = responseRecord && isRecord(responseRecord.error) ? responseRecord.error : null;
+      const errorMessage = typeof errorRecord?.message === 'string'
+        ? errorRecord.message
+        : `OpenRouter request failed with status ${providerResponse.status}.`;
+      res.status(providerResponse.status).json({ error: errorMessage });
+      return;
+    }
+
+    const choices = Array.isArray(responseRecord?.choices) ? responseRecord.choices : [];
+    const firstChoice = isRecord(choices[0]) ? choices[0] : null;
+    const message = firstChoice && isRecord(firstChoice.message) ? firstChoice.message : null;
+    const rawJson = typeof message?.content === 'string' ? message.content.trim() : '';
+    if (!rawJson) {
+      res.status(502).json({ error: 'OpenRouter returned no structured OCR result.' });
+      return;
+    }
+
+    let parsedValue: unknown;
+    try {
+      parsedValue = JSON.parse(rawJson);
+    } catch {
+      res.status(502).json({ error: 'OpenRouter returned invalid JSON for the OCR result.' });
+      return;
+    }
+    if (!isRecord(parsedValue)) {
+      res.status(502).json({ error: 'OpenRouter returned an invalid OCR result.' });
+      return;
+    }
+    const getString = (key: string, fallback = ''): string => {
+      const value = parsedValue[key];
+      return typeof value === 'string' ? value : fallback;
+    };
+
+    const title = getString('title', 'Untitled Physical Binder').trim() || 'Untitled Physical Binder';
+    const rawCoverText = getString('rawCoverText').trim();
+    const suggestedPrefix = getString('suggestedCategoryPrefix').trim();
     const matchedCategoryId = matchCategoryId(suggestedPrefix, rawCoverText, title, categories);
 
-    const confRaw = (parsed.confidence || 'medium').toLowerCase();
+    const confRaw = getString('confidence', 'medium').toLowerCase();
     const confidence = confRaw === 'high' || confRaw === 'low' ? confRaw : 'medium';
 
     res.json({
       title,
-      unitCode: (parsed.unitCode || '').trim(),
-      seriesCode: (parsed.seriesCode || '').trim(),
-      dateCoverage: (parsed.dateCoverage || '').trim(),
-      volumeInfo: (parsed.volumeInfo || 'Single Volume').trim(),
+      unitCode: getString('unitCode').trim(),
+      seriesCode: getString('seriesCode').trim(),
+      dateCoverage: getString('dateCoverage').trim(),
+      volumeInfo: getString('volumeInfo', 'Single Volume').trim() || 'Single Volume',
       suggestedCategoryPrefix: suggestedPrefix,
       matchedCategoryId,
       rawCoverText,
       confidence,
-      confidenceReason: (parsed.confidenceReason || '').trim(),
+      confidenceReason: getString('confidenceReason').trim(),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'OCR processing failed.';
-    const status = message.includes('429') || message.includes('RESOURCE_EXHAUSTED')
-      ? 429
-      : message.includes('403') || message.includes('PERMISSION_DENIED')
-      ? 403
-      : 500;
-    res.status(status).json({ error: message });
+    res.status(500).json({ error: message });
   }
 });
 

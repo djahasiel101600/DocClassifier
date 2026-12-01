@@ -10,7 +10,13 @@ test('API contract smoke test with an empty database', async (t) => {
   const dbPath = path.join(os.tmpdir(), `dolku-track-contract-${process.pid}.db`);
   const child = spawn(process.execPath, ['server.js'], {
     cwd: process.cwd(),
-    env: { ...process.env, PORT: String(port), DB_PATH: dbPath, NODE_ENV: 'production' },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DB_PATH: dbPath,
+      NODE_ENV: 'production',
+      OPENROUTER_API_KEY: '',
+    },
     stdio: 'ignore',
   });
 
@@ -49,6 +55,14 @@ test('API contract smoke test with an empty database', async (t) => {
   });
   assert.equal(invalidLocationRes.status, 400);
   assert.equal(typeof (await invalidLocationRes.json()).error, 'string');
+
+  const ocrRes = await fetch(`http://127.0.0.1:${port}/api/ocr/cover`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ imageBase64: 'aW1hZ2U=', mimeType: 'image/jpeg' }),
+  });
+  assert.equal(ocrRes.status, 503);
+  assert.match((await ocrRes.json()).error, /OPENROUTER_API_KEY/);
 
   const reportsRes = await fetch(`http://127.0.0.1:${port}/api/reports`);
   assert.equal(reportsRes.status, 200);

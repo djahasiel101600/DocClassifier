@@ -7,7 +7,7 @@ Local full-stack binder inventory application.
 Prerequisites: Node.js 20+.
 
 1. Install dependencies: `npm install`
-2. Copy `.env.example` to `.env` and optionally set `GEMINI_API_KEY` and `PORT`
+2. Copy `.env.example` to `.env`, set `OPENROUTER_API_KEY` for cover OCR, and optionally set `PORT`
 3. Initialize the SQLite database: `npm run migrate`
 4. Build and run locally: `npm run dev`
 
@@ -28,5 +28,9 @@ port; the tunnel reaches it over Docker's internal network. SQLite and uploaded
 cover images are persisted in the existing named volume
 `dolku-track-sqlite-data`, with the SQLite database stored as
 `dolku-track.db`.
-Set `GEMINI_API_KEY` in a local `.env` file only if Gemini-powered OCR is
-needed. Back up the named volume before upgrading or removing the deployment.
+Set `OPENROUTER_API_KEY` in the server's `.env` file to enable cover OCR.
+`OPENROUTER_MODEL` defaults to `openrouter/free`, which selects an available
+free model supporting image input and structured output; a specific model can
+be set with this variable instead. Free-model availability and OCR quality can
+vary. Cover images are sent to OpenRouter and its selected model provider.
+Back up the named volume before upgrading or removing the deployment.
