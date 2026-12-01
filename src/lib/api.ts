@@ -1,0 +1,270 @@
+import {
+  AuditDetail,
+  AuditSummary,
+  Binder,
+  CategoryItem,
+  CirculationAction,
+  CirculationLog,
+  DuplicateMatch,
+  LocationItem,
+  OcrExtractionResult,
+  ReportsSummary,
+  ReservedSticker,
+} from '../types';
+
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options?.headers || {}),
+    },
+    ...options,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+export interface BinderQueryParams {
+  search?: string;
+  status?: string;
+  categoryId?: number | '';
+  locationId?: number | '';
+  cabinet?: string;
+  overdueOnly?: boolean;
+  sortBy?: string;
+  sortDir?: 'asc' | 'desc';
+}
+
+export const api = {
+  getBinders(params: BinderQueryParams = {}): Promise<Binder[]> {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.status) qs.set('status', params.status);
+    if (params.categoryId) qs.set('categoryId', String(params.categoryId));
+    if (params.locationId) qs.set('locationId', String(params.locationId));
+    if (params.cabinet) qs.set('cabinet', params.cabinet);
+    if (params.overdueOnly) qs.set('overdueOnly', 'true');
+    if (params.sortBy) qs.set('sortBy', params.sortBy);
+    if (params.sortDir) qs.set('sortDir', params.sortDir);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<Binder[]>(`/api/binders${suffix}`);
+  },
+
+  getBinderById(id: number): Promise<{ binder: Binder; logs: CirculationLog[] }> {
+    return request<{ binder: Binder; logs: CirculationLog[] }>(`/api/binders/${id}`);
+  },
+
+  getBinderByQr(token: string): Promise<{ binder: Binder; logs: CirculationLog[] }> {
+    return request<{ binder: Binder; logs: CirculationLog[] }>(
+      `/api/binders/by-qr/${encodeURIComponent(token.trim())}`
+    );
+  },
+
+  extractCoverOcr(imageBase64: string, mimeType: string): Promise<OcrExtractionResult> {
+    return request<OcrExtractionResult>('/api/ocr/cover', {
+      method: 'POST',
+      body: JSON.stringify({ imageBase64, mimeType }),
+    });
+  },
+
+  getReservedStickers(): Promise<{
+    availableCount: number;
+    usedCount: number;
+    stickers: ReservedSticker[];
+  }> {
+    return request('/api/stickers/reserved');
+  },
+
+  reserveStickers(count: number): Promise<{ count: number; stickers: ReservedSticker[] }> {
+    return request('/api/stickers/reserve', {
+      method: 'POST',
+      body: JSON.stringify({ count }),
+    });
+  },
+
+  checkBatchDuplicates(
+    items: Array<{
+      tempId: string;
+      title: string;
+      dateCoverage: string;
+      unitCode: string;
+      seriesCode: string;
+      volumeInfo: string;
+    }>
+  ): Promise<{ matches: Record<string, DuplicateMatch[]> }> {
+    return request<{ matches: Record<string, DuplicateMatch[]> }>('/api/binders/check-duplicates', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    });
+  },
+
+  commitBatch(
+    items: Array<{
+      title: string;
+      unitCode: string;
+      seriesCode: string;
+      dateCoverage: string;
+      volumeInfo: string;
+      rawCoverText: string;
+      imageBase64: string;
+      mimeType: string;
+      categoryId: number | null;
+      locationId: number | null;
+      notes: string;
+      preAssignedBinderCode?: string;
+      preAssignedQrToken?: string;
+    }>,
+    operatorName: string
+  ): Promise<{ count: number; binders: Binder[] }> {
+    return request<{ count: number; binders: Binder[] }>('/api/binders/batch', {
+      method: 'POST',
+      body: JSON.stringify({ items, operatorName }),
+    });
+  },
+
+  updateBinder(
+    id: number,
+    payload: Partial<{
+      title: string;
+      unitCode: string | null;
+      seriesCode: string | null;
+      dateCoverage: string | null;
+      volumeInfo: string | null;
+      categoryId: number | null;
+      homeLocationId: number | null;
+      notes: string | null;
+    }>
+  ): Promise<Binder> {
+    return request<Binder>(`/api/binders/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteBinder(id: number): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(`/api/binders/${id}`, { method: 'DELETE' });
+  },
+
+  circulateBinder(
+    id: number,
+    payload: {
+      action: Exclude<CirculationAction, 'indexed' | 'audited'>;
+      actorName?: string;
+      department?: string;
+      dueDate?: string;
+      targetLocationId?: number | null;
+      notes?: string;
+    }
+  ): Promise<Binder> {
+    return request<Binder>(`/api/binders/${id}/circulate`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  bulkRelocate(binderIds: number[], targetLocationId: number, actorName = 'Records Desk', notes = ''): Promise<{ updatedCount: number }> {
+    return request<{ updatedCount: number }>('/api/binders/bulk-relocate', {
+      method: 'POST',
+      body: JSON.stringify({ binderIds, targetLocationId, actorName, notes }),
+    });
+  },
+
+  getLocations(): Promise<LocationItem[]> {
+    return request<LocationItem[]>('/api/locations');
+  },
+
+  createLocation(payload: {
+    zone: string;
+    cabinet: string;
+    shelf: string;
+    capacity: number;
+    description?: string;
+  }): Promise<LocationItem> {
+    return request<LocationItem>('/api/locations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteLocation(id: number): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(`/api/locations/${id}`, { method: 'DELETE' });
+  },
+
+  getCategories(): Promise<CategoryItem[]> {
+    return request<CategoryItem[]>('/api/categories');
+  },
+
+  createCategory(payload: {
+    name: string;
+    codePrefix: string;
+    keywords: string;
+    description?: string;
+  }): Promise<CategoryItem> {
+    return request<CategoryItem>('/api/categories', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateCategory(
+    id: number,
+    payload: { name?: string; keywords?: string; description?: string }
+  ): Promise<CategoryItem> {
+    return request<CategoryItem>(`/api/categories/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteCategory(id: number): Promise<{ deleted: boolean }> {
+    return request<{ deleted: boolean }>(`/api/categories/${id}`, { method: 'DELETE' });
+  },
+
+  getCirculationLogs(action = ''): Promise<CirculationLog[]> {
+    const suffix = action ? `?action=${encodeURIComponent(action)}` : '';
+    return request<CirculationLog[]>(`/api/circulation${suffix}`);
+  },
+
+  getAudits(): Promise<AuditSummary[]> {
+    return request<AuditSummary[]>('/api/audits');
+  },
+
+  createAudit(payload: {
+    title: string;
+    locationId?: number | null;
+    cabinetFilter?: string | null;
+    auditorName: string;
+  }): Promise<{ id: number }> {
+    return request<{ id: number }>('/api/audits', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getAuditDetail(id: number): Promise<AuditDetail> {
+    return request<AuditDetail>(`/api/audits/${id}`);
+  },
+
+  scanAuditItem(
+    auditId: number,
+    payload: { binderId?: number; token?: string; result?: 'verified' | 'missing' | 'misplaced' | 'pending' }
+  ): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(`/api/audits/${auditId}/scan`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  completeAudit(auditId: number): Promise<{ completed: boolean }> {
+    return request<{ completed: boolean }>(`/api/audits/${auditId}/complete`, {
+      method: 'POST',
+    });
+  },
+
+  getReports(): Promise<ReportsSummary> {
+    return request<ReportsSummary>('/api/reports');
+  },
+};

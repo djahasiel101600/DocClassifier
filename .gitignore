@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+build/
+dist/
+coverage/
+server.js
+*.tsbuildinfo
+
+# Local application data and SQLite files
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Operating system files
+.DS_Store
+Thumbs.db
