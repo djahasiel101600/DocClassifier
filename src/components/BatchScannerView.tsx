@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import jsQR from 'jsqr';
 import {
   AlertCircle,
   AlertTriangle,
@@ -66,6 +67,8 @@ export function BatchScannerView({
   const [cameraError, setCameraError] = useState('');
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [settleMs, setSettleMs] = useState<number>(700);
+  const [requireQrBeforeCapture, setRequireQrBeforeCapture] = useState(false);
+  const [qrReadyForCapture, setQrReadyForCapture] = useState(false);
   const [shutterPhase, setShutterPhase] = useState<AutoShutterPhase>('idle');
   const [sessionScanCount, setSessionScanCount] = useState(0);
   const [shelfSwitchBanner, setShelfSwitchBanner] = useState('');
@@ -77,10 +80,38 @@ export function BatchScannerView({
 
   // Motion-stability detector refs
   const motionCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const prevGrayRef = useRef<Uint8Array | null>(null);
   const phaseRef = useRef<AutoShutterPhase>('idle');
   const stableSinceRef = useRef<number>(0);
   const cooldownUntilRef = useRef<number>(0);
+  const lastQrScanAtRef = useRef<number>(0);
+
+  const isQrReadableInCurrentFrame = useCallback((video: HTMLVideoElement): boolean => {
+    if (video.videoWidth === 0 || video.videoHeight === 0) return false;
+    if (!qrCanvasRef.current) {
+      qrCanvasRef.current = document.createElement('canvas');
+    }
+
+    const canvas = qrCanvasRef.current;
+    const scale = Math.min(1, 640 / video.videoWidth);
+    const width = Math.max(1, Math.round(video.videoWidth * scale));
+    const height = Math.max(1, Math.round(video.videoHeight * scale));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) return false;
+
+    context.drawImage(video, 0, 0, width, height);
+    const image = context.getImageData(0, 0, width, height);
+    return Boolean(
+      jsQR(image.data, width, height, {
+        inversionAttempts: 'attemptBoth',
+      })?.data
+    );
+  }, []);
 
   // Concurrency tracker
   const activeWorkersRef = useRef<number>(0);
@@ -125,6 +156,7 @@ export function BatchScannerView({
       streamRef.current = null;
     }
     prevGrayRef.current = null;
+    setQrReadyForCapture(false);
     phaseRef.current = 'idle';
     setShutterPhase('idle');
     setCameraActive(false);
@@ -138,6 +170,8 @@ export function BatchScannerView({
 
   const startCamera = async () => {
     setCameraError('');
+    lastQrScanAtRef.current = 0;
+    setQrReadyForCapture(false);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -274,13 +308,18 @@ export function BatchScannerView({
 
   const handleCaptureCameraFrame = useCallback(() => {
     if (!videoRef.current || !cameraActive) return;
+    if (intakeMode === 'handsfree' && requireQrBeforeCapture) {
+      const qrDetected = isQrReadableInCurrentFrame(videoRef.current);
+      setQrReadyForCapture(qrDetected);
+      if (!qrDetected) return;
+    }
     const snap = captureVideoFrame(videoRef.current);
     processCapturedCover(
       snap,
       `cam-cover-${new Date().toLocaleTimeString().replace(/[:\s]/g, '-')}.jpg`,
       intakeMode === 'handsfree'
     );
-  }, [cameraActive, intakeMode, processCapturedCover]);
+  }, [cameraActive, intakeMode, isQrReadableInCurrentFrame, processCapturedCover, requireQrBeforeCapture]);
 
   // Motion-stability auto-shutter loop (150ms sampling when camera active + hands-free mode)
   useEffect(() => {
@@ -297,6 +336,16 @@ export function BatchScannerView({
       const video = videoRef.current;
       const canvas = motionCanvasRef.current;
       if (!video || !canvas || video.readyState < 2) return;
+
+      const now = Date.now();
+      let qrScanPerformed = false;
+      let qrDetectedInCurrentFrame = false;
+      if (requireQrBeforeCapture && now - lastQrScanAtRef.current >= 300) {
+        lastQrScanAtRef.current = now;
+        qrScanPerformed = true;
+        qrDetectedInCurrentFrame = isQrReadableInCurrentFrame(video);
+        setQrReadyForCapture(qrDetectedInCurrentFrame);
+      }
 
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
@@ -317,8 +366,6 @@ export function BatchScannerView({
         diffSum += Math.abs(gray[i] - prev[i]);
       }
       const meanDelta = diffSum / gray.length;
-      const now = Date.now();
-
       if (now < cooldownUntilRef.current) return;
 
       const CHANGE_THRESHOLD = 9.5;
@@ -342,9 +389,13 @@ export function BatchScannerView({
           setShutterPhase('motion_detected');
           stableSinceRef.current = 0;
         } else if (now - stableSinceRef.current >= settleRef.current) {
+          if (requireQrBeforeCapture && (!qrScanPerformed || !qrDetectedInCurrentFrame)) {
+            return;
+          }
           phaseRef.current = 'captured';
           setShutterPhase('captured');
           cooldownUntilRef.current = now + 1300;
+          setQrReadyForCapture(false);
           const snap = captureVideoFrame(video);
           processCapturedCover(
             snap,
@@ -358,7 +409,7 @@ export function BatchScannerView({
     return () => {
       window.clearInterval(timer);
     };
-  }, [cameraActive, intakeMode, processCapturedCover]);
+  }, [cameraActive, intakeMode, isQrReadableInCurrentFrame, processCapturedCover, requireQrBeforeCapture]);
 
   // Spacebar / foot-pedal keyboard shortcut when Hands-Free camera is active
   useEffect(() => {
@@ -640,6 +691,9 @@ export function BatchScannerView({
   };
 
   const phaseBanner = (() => {
+    if (requireQrBeforeCapture && !qrReadyForCapture) {
+      return 'Waiting for a readable QR code...';
+    }
     switch (shutterPhase) {
       case 'waiting_swap':
         return 'Ready — Place stickered binder cover under camera';
@@ -759,6 +813,36 @@ export function BatchScannerView({
               </div>
             </div>
 
+            <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <input
+                type="checkbox"
+                checked={requireQrBeforeCapture}
+                onChange={(e) => {
+                  setRequireQrBeforeCapture(e.target.checked);
+                  setQrReadyForCapture(false);
+                  lastQrScanAtRef.current = 0;
+                }}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-orange-600"
+              />
+              <span className="min-w-0 space-y-0.5">
+                <span className="block text-xs font-semibold text-slate-900">
+                  Require QR code before capture
+                </span>
+                <span className="block text-[11px] leading-relaxed text-slate-600">
+                  In Hands-Free mode, both auto-capture and Manual Snap wait until a QR code is readable in the camera view.
+                </span>
+                {requireQrBeforeCapture && (
+                  <span className="block text-[11px] font-medium text-orange-800" aria-live="polite">
+                    {!cameraActive
+                      ? 'Start the camera to check for a QR code.'
+                      : qrReadyForCapture
+                      ? 'QR detected — capture is enabled.'
+                      : 'Waiting for a readable QR code...'}
+                  </span>
+                )}
+              </span>
+            </label>
+
             {cameraError && (
               <div className="p-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded">
                 {cameraError}
@@ -793,8 +877,9 @@ export function BatchScannerView({
                 {cameraActive && (
                   <button
                     type="button"
+                    disabled={requireQrBeforeCapture && !qrReadyForCapture}
                     onClick={handleCaptureCameraFrame}
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800"
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
                   >
                     <Camera className="w-3.5 h-3.5" />
                     Manual Snap (Space)
