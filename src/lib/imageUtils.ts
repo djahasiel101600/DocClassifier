@@ -1,6 +1,8 @@
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 
+const MAX_COVER_DIMENSION = 1800;
+
 export interface CompressedImage {
   dataUrl: string;
   base64: string;
@@ -9,8 +11,8 @@ export interface CompressedImage {
 
 export async function compressCoverImage(
   source: File | Blob,
-  maxDimension = 1280,
-  quality = 0.85
+  maxDimension = MAX_COVER_DIMENSION,
+  quality = 0.92
 ): Promise<CompressedImage> {
   const bitmapUrl = URL.createObjectURL(source);
   try {
@@ -44,8 +46,11 @@ export async function compressCoverImage(
   }
 }
 
-export function captureVideoFrame(videoEl: HTMLVideoElement, quality = 0.88): CompressedImage {
-  const maxDim = 1280;
+export function captureVideoFrame(
+  videoEl: HTMLVideoElement,
+  quality = 0.92
+): CompressedImage {
+  const maxDim = MAX_COVER_DIMENSION;
   const vw = videoEl.videoWidth || 1280;
   const vh = videoEl.videoHeight || 720;
   const scale = Math.min(1, maxDim / Math.max(vw, vh));

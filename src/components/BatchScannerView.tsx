@@ -43,13 +43,14 @@ type AutoShutterPhase =
   | "waiting_swap"
   | "motion_detected"
   | "settling"
-  | "captured";
+  | "captured"
+  | "awaiting_qr";
 type DupMatches = Record<
   string,
   NonNullable<BatchStagedItem["duplicateMatches"]>
 >;
 
-const MAX_OCR_CONCURRENCY = 3;
+const DEFAULT_OCR_CONCURRENCY = 1;
 const LIVE_QR_MAX_WIDTH = 1280; // live frames are scanned at (up to) full camera resolution
 const QR_RESCAN_INTERVAL_MS = 300;
 const CAPTURE_COOLDOWN_MS = 1300;
@@ -118,6 +119,9 @@ export function BatchScannerView({
 }: BatchScannerViewProps) {
   const [intakeMode, setIntakeMode] = useState<IntakeMode>("handsfree");
   const [queueFilter, setQueueFilter] = useState<QueueFilterTab>("all");
+  const [ocrConcurrency, setOcrConcurrency] = useState(
+    DEFAULT_OCR_CONCURRENCY,
+  );
 
   const [queue, setQueue] = useState<BatchStagedItem[]>([]);
   const [defaultLocationId, setDefaultLocationId] = useState<number | "">(
@@ -140,9 +144,9 @@ export function BatchScannerView({
   const [cameraError, setCameraError] = useState("");
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [settleMs, setSettleMs] = useState<number>(700);
-  // Gate for MANUAL snap in hands-free mode. Auto-shutter ALWAYS requires a Folio QR (see loop below).
-  const [requireQrBeforeCapture, setRequireQrBeforeCapture] = useState(true);
-  const [qrReadyForCapture, setQrReadyForCapture] = useState(false);
+  // In Hands-Free mode, scan the sticker separately after capturing the cover.
+  const [requireQrAfterCover, setRequireQrAfterCover] = useState(true);
+  const [pendingQrTempId, setPendingQrTempId] = useState<string | null>(null);
   const [shutterPhase, setShutterPhase] = useState<AutoShutterPhase>("idle");
   const [sessionScanCount, setSessionScanCount] = useState(0);
   const [shelfSwitchBanner, setShelfSwitchBanner] = useState("");
@@ -168,6 +172,8 @@ export function BatchScannerView({
   const cooldownUntilRef = useRef<number>(0);
   const lastQrScanAtRef = useRef<number>(0);
   const lastManualSnapAtRef = useRef<number>(0);
+  const pendingQrTempIdRef = useRef<string | null>(null);
+  const lastInvalidQrNoticeAtRef = useRef<number>(0);
 
   // Concurrency tracker
   const activeWorkersRef = useRef<number>(0);
@@ -195,6 +201,26 @@ export function BatchScannerView({
     categoriesRef.current = categories;
   }, [categories]);
 
+  useEffect(() => {
+    let active = true;
+    api.getOcrConfig().then(
+      (config) => {
+        if (active && Number.isInteger(config.maxConcurrency) && config.maxConcurrency > 0) {
+          setOcrConcurrency(config.maxConcurrency);
+        }
+      },
+      (err: unknown) => {
+        console.error(
+          "Failed to load OCR concurrency settings; using one worker:",
+          err,
+        );
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Single entry point for every queue change: updates the ref synchronously, then React state.
   const updateQueue = useCallback(
     (fn: (prev: BatchStagedItem[]) => BatchStagedItem[]) => {
@@ -209,6 +235,11 @@ export function BatchScannerView({
   const setDefaultLocation = useCallback((id: number | "") => {
     defaultLocRef.current = id;
     setDefaultLocationId(id);
+  }, []);
+
+  const setPendingQr = useCallback((tempId: string | null) => {
+    pendingQrTempIdRef.current = tempId;
+    setPendingQrTempId(tempId);
   }, []);
 
   useEffect(() => {
@@ -252,7 +283,6 @@ export function BatchScannerView({
       videoRef.current.srcObject = null;
     }
     prevGrayRef.current = null;
-    setQrReadyForCapture(false);
     phaseRef.current = "idle";
     setShutterPhase("idle");
     setCameraActive(false);
@@ -269,7 +299,6 @@ export function BatchScannerView({
     if (startingRef.current || streamRef.current) return;
     startingRef.current = true;
     setCameraError("");
-    setQrReadyForCapture(false);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -290,8 +319,10 @@ export function BatchScannerView({
       prevGrayRef.current = null;
       cooldownUntilRef.current = 0;
       lastQrScanAtRef.current = 0;
-      phaseRef.current = "waiting_swap";
-      setShutterPhase("waiting_swap");
+      phaseRef.current = pendingQrTempIdRef.current
+        ? "awaiting_qr"
+        : "waiting_swap";
+      setShutterPhase(phaseRef.current);
       setCameraActive(true);
 
       // Drop focus from the clicked button so the Spacebar shortcut works
@@ -374,7 +405,7 @@ export function BatchScannerView({
       rawCoverText: "",
       confidence: "medium",
       confidenceReason: "",
-      categoryId: categoriesRef.current[0]?.id ?? null,
+      categoryId: null,
       locationId:
         defaultLocRef.current === "" ? null : Number(defaultLocRef.current),
       notes: "",
@@ -395,6 +426,7 @@ export function BatchScannerView({
       fileName: string,
       requireStickerCheck: boolean,
       knownQrRaw?: string | null,
+      stagedTempId?: string,
     ) => {
       setCommitSuccess(null);
 
@@ -475,16 +507,132 @@ export function BatchScannerView({
       // 4. No QR on the frame at all
       updateQueue((prev) => [
         buildStagedItem(captured, fileName, {
+          ...(stagedTempId ? { tempId: stagedTempId } : {}),
           qrDetected: requireStickerCheck ? false : undefined,
         }),
         ...prev,
       ]);
       setSessionScanCount((c) => c + 1);
-      if (requireStickerCheck && audioRef.current) {
+      if (
+        requireStickerCheck &&
+        pendingQrTempIdRef.current !== stagedTempId &&
+        audioRef.current
+      ) {
         playIntakeTone("warning");
       }
     },
     [buildStagedItem, setDefaultLocation, showShelfBanner, updateQueue],
+  );
+
+  const finishQrStep = useCallback(() => {
+    setPendingQr(null);
+    phaseRef.current = "captured";
+    setShutterPhase("captured");
+    stableSinceRef.current = 0;
+    cooldownUntilRef.current = Date.now() + CAPTURE_COOLDOWN_MS;
+  }, [setPendingQr]);
+
+  const attachQrToPendingCover = useCallback(
+    (qrRaw: string) => {
+      const tempId = pendingQrTempIdRef.current;
+      if (!tempId) return;
+
+      const parsed = parseFolioQrPayload(qrRaw);
+      if (parsed.kind !== "binder") {
+        const now = Date.now();
+        if (now - lastInvalidQrNoticeAtRef.current >= 2500) {
+          lastInvalidQrNoticeAtRef.current = now;
+          flashNotice(
+            parsed.kind === "shelf"
+              ? "That is a shelf QR. Scan the binder sticker for this cover."
+              : "QR detected, but it is not a Dolku Track binder sticker.",
+          );
+        }
+        return;
+      }
+
+      const target = queueRef.current.find((item) => item.tempId === tempId);
+      if (!target) {
+        finishQrStep();
+        return;
+      }
+
+      const isDuplicateInQueue = queueRef.current.some(
+        (item) =>
+          item.tempId !== tempId &&
+          (item.preAssignedBinderCode === parsed.binderCode ||
+            item.preAssignedQrToken === parsed.qrToken),
+      );
+      updateQueue((prev) =>
+        prev.map((item) =>
+          item.tempId === tempId
+            ? {
+                ...item,
+                qrDetected: true,
+                preAssignedBinderCode: parsed.binderCode,
+                preAssignedQrToken: parsed.qrToken,
+                duplicateWarning: isDuplicateInQueue
+                  ? `Sticker ${parsed.binderCode} already appears in this batch queue.`
+                  : undefined,
+              }
+            : item,
+        ),
+      );
+      finishQrStep();
+      flashNotice(
+        isDuplicateInQueue
+          ? `Sticker ${parsed.binderCode} is already in this batch.`
+          : `Sticker ${parsed.binderCode} linked to the cover.`,
+      );
+      if (audioRef.current) {
+        playIntakeTone(isDuplicateInQueue ? "warning" : "success");
+      }
+    },
+    [finishQrStep, flashNotice, updateQueue],
+  );
+
+  const skipPendingQr = useCallback(
+    (message: string) => {
+      if (!pendingQrTempIdRef.current) return;
+      finishQrStep();
+      flashNotice(message);
+    },
+    [finishQrStep, flashNotice],
+  );
+
+  const handleRequireQrAfterCoverChange = useCallback(
+    (checked: boolean) => {
+      setRequireQrAfterCover(checked);
+      if (!checked) {
+        skipPendingQr(
+          "QR follow-up skipped; the cover remains an exception.",
+        );
+      }
+    },
+    [skipPendingQr],
+  );
+
+  const stageCameraCover = useCallback(
+    (
+      captured: { dataUrl: string; base64: string; mimeType: string },
+      fileName: string,
+      requireQrFollowup = requireQrAfterCover,
+    ) => {
+      const tempId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      cooldownUntilRef.current = Date.now() + CAPTURE_COOLDOWN_MS;
+      stableSinceRef.current = 0;
+      setPendingQr(requireQrFollowup ? tempId : null);
+      phaseRef.current = requireQrFollowup ? "awaiting_qr" : "captured";
+      setShutterPhase(phaseRef.current);
+      processCapturedCover(
+        captured,
+        fileName,
+        requireQrFollowup,
+        null,
+        tempId,
+      ).catch((err) => console.error("Cover capture failed:", err));
+    },
+    [processCapturedCover, requireQrAfterCover, setPendingQr],
   );
 
   /* ------------------------------ Manual snap ----------------------------- */
@@ -502,56 +650,61 @@ export function BatchScannerView({
     if (now - lastManualSnapAtRef.current < MANUAL_SNAP_MIN_GAP_MS) return;
 
     const isHandsFree = intakeMode === "handsfree";
-    const qrRaw = detectQrInVideo(video);
-
-    if (isHandsFree && requireQrBeforeCapture && qrRaw === null) {
-      setQrReadyForCapture(false);
-      flashNotice(
-        "No readable QR code in view — adjust the cover and try again.",
-      );
+    if (pendingQrTempIdRef.current) {
+      lastManualSnapAtRef.current = now;
+      const qrRaw = detectQrInVideo(video);
+      if (qrRaw) {
+        attachQrToPendingCover(qrRaw);
+      } else {
+        flashNotice("Bring the binder QR close to the camera and try again.");
+      }
       return;
     }
 
     lastManualSnapAtRef.current = now;
 
     if (isHandsFree) {
-      // Stop the auto-shutter from re-capturing the same binder right after a manual snap
-      phaseRef.current = "captured";
-      setShutterPhase("captured");
-      cooldownUntilRef.current = now + CAPTURE_COOLDOWN_MS;
-      setQrReadyForCapture(false);
+      try {
+        const snap = captureVideoFrame(video);
+        stageCameraCover(
+          snap,
+          `cam-cover-${new Date().toLocaleTimeString().replace(/[:\s]/g, "-")}.jpg`,
+        );
+      } catch (err) {
+        console.error("Manual capture failed:", err);
+        flashNotice("Cover capture failed — please try again.");
+      }
+      return;
     }
 
     try {
       const snap = captureVideoFrame(video);
-      processCapturedCover(
+      stageCameraCover(
         snap,
         `cam-cover-${new Date().toLocaleTimeString().replace(/[:\s]/g, "-")}.jpg`,
-        isHandsFree,
-        qrRaw,
-      ).catch((err) => console.error("Manual capture failed:", err));
+        requireQrAfterCover,
+      );
     } catch (err) {
-      console.error("Manual capture failed:", err);
+      console.error("Manual cover capture failed:", err);
       flashNotice("Capture failed — please try again.");
     }
   }, [
+    attachQrToPendingCover,
     cameraActive,
     detectQrInVideo,
     flashNotice,
     intakeMode,
-    processCapturedCover,
-    requireQrBeforeCapture,
+    requireQrAfterCover,
+    stageCameraCover,
   ]);
 
   /* ---------------------------- Auto-shutter loop -------------------------- */
 
-  // Motion-stability auto-shutter (150ms sampling when camera active + hands-free mode).
-  // QR scanning only happens once the scene has been still long enough, and the auto-shutter
-  // ONLY fires when a Folio QR is readable, so an empty desk is never staged.
+  // Capture full covers on motion/stillness; while one awaits a QR, scan live frames separately.
   useEffect(() => {
-    if (!cameraActive || intakeMode !== "handsfree") return;
+    if (!cameraActive) return;
 
-    if (!motionCanvasRef.current) {
+    if (intakeMode === "handsfree" && !motionCanvasRef.current) {
       const c = document.createElement("canvas");
       c.width = 160;
       c.height = 120;
@@ -560,10 +713,20 @@ export function BatchScannerView({
 
     const tick = () => {
       const video = videoRef.current;
-      const canvas = motionCanvasRef.current;
-      if (!video || !canvas || video.readyState < 2) return;
+      if (!video || video.readyState < 2) return;
 
       const now = Date.now();
+      if (pendingQrTempIdRef.current) {
+        if (now - lastQrScanAtRef.current < QR_RESCAN_INTERVAL_MS) return;
+        lastQrScanAtRef.current = now;
+        const qrRaw = detectQrInVideo(video);
+        if (qrRaw) attachQrToPendingCover(qrRaw);
+        return;
+      }
+
+      if (intakeMode !== "handsfree") return;
+      const canvas = motionCanvasRef.current;
+      if (!canvas) return;
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       if (!ctx) return;
 
@@ -596,7 +759,6 @@ export function BatchScannerView({
         if (meanDelta > CHANGE_THRESHOLD) {
           phaseRef.current = "motion_detected";
           setShutterPhase("motion_detected");
-          setQrReadyForCapture(false);
           stableSinceRef.current = 0;
         }
       } else if (phaseRef.current === "motion_detected") {
@@ -609,31 +771,39 @@ export function BatchScannerView({
         if (meanDelta > CHANGE_THRESHOLD) {
           phaseRef.current = "motion_detected";
           setShutterPhase("motion_detected");
-          setQrReadyForCapture(false);
           stableSinceRef.current = 0;
         } else if (now - stableSinceRef.current >= settleRef.current) {
-          // Still long enough: look for a Folio QR (throttled). No QR -> keep waiting, never stage.
+          // Check for a shelf-switch card, but do not require a binder QR for cover capture.
           if (now - lastQrScanAtRef.current < QR_RESCAN_INTERVAL_MS) return;
           lastQrScanAtRef.current = now;
 
           const qrRaw = detectQrInVideo(video);
-          const usable =
-            qrRaw !== null && parseFolioQrPayload(qrRaw).kind !== "generic";
-          setQrReadyForCapture(usable);
-          if (!usable) return;
+          if (qrRaw && parseFolioQrPayload(qrRaw).kind === "shelf") {
+            phaseRef.current = "captured";
+            setShutterPhase("captured");
+            cooldownUntilRef.current = now + CAPTURE_COOLDOWN_MS;
+            const shelfCard = captureVideoFrame(video);
+            processCapturedCover(
+              shelfCard,
+              `shelf-card-${new Date().toLocaleTimeString().replace(/[:\s]/g, "-")}.jpg`,
+              true,
+              qrRaw,
+            ).catch((err) => console.error("Shelf QR scan failed:", err));
+            return;
+          }
 
-          phaseRef.current = "captured";
-          setShutterPhase("captured");
-          cooldownUntilRef.current = now + CAPTURE_COOLDOWN_MS;
-          setQrReadyForCapture(false);
-
-          const snap = captureVideoFrame(video);
-          processCapturedCover(
-            snap,
-            `hf-${new Date().toLocaleTimeString().replace(/[:\s]/g, "-")}.jpg`,
-            true,
-            qrRaw,
-          ).catch((err) => console.error("Auto capture failed:", err));
+          try {
+            const snap = captureVideoFrame(video);
+            stageCameraCover(
+              snap,
+              `hf-${new Date().toLocaleTimeString().replace(/[:\s]/g, "-")}.jpg`,
+            );
+          } catch (err) {
+            console.error("Auto capture failed:", err);
+            flashNotice("Cover capture failed — please try again.");
+            phaseRef.current = "waiting_swap";
+            setShutterPhase("waiting_swap");
+          }
         }
       }
     };
@@ -649,7 +819,15 @@ export function BatchScannerView({
     return () => {
       window.clearInterval(timer);
     };
-  }, [cameraActive, intakeMode, detectQrInVideo, processCapturedCover]);
+  }, [
+    attachQrToPendingCover,
+    cameraActive,
+    detectQrInVideo,
+    flashNotice,
+    intakeMode,
+    processCapturedCover,
+    stageCameraCover,
+  ]);
 
   // Spacebar / foot-pedal keyboard shortcut while the camera is active
   useEffect(() => {
@@ -686,7 +864,7 @@ export function BatchScannerView({
     if (queuedItems.length === 0) return;
 
     while (
-      activeWorkersRef.current < MAX_OCR_CONCURRENCY &&
+      activeWorkersRef.current < ocrConcurrency &&
       queuedItems.length > 0
     ) {
       const nextItem = queuedItems.shift()!;
@@ -743,7 +921,7 @@ export function BatchScannerView({
         },
       );
     }
-  }, [queue, updateQueue]);
+  }, [ocrConcurrency, queue, updateQueue]);
 
   /* ------------------------------ File intake ------------------------------ */
 
@@ -849,6 +1027,9 @@ export function BatchScannerView({
   };
 
   const removeItem = (tempId: string) => {
+    if (pendingQrTempIdRef.current === tempId) {
+      skipPendingQr("QR follow-up cancelled; the cover remains an exception.");
+    }
     updateQueue((prev) => prev.filter((q) => q.tempId !== tempId));
   };
 
@@ -881,9 +1062,8 @@ export function BatchScannerView({
       queue.filter((q) => q.ocrState === "ready" && q.duplicateWarning).length,
     [queue],
   );
-  const scanningCount = queue.filter(
-    (q) => q.ocrState === "queued" || q.ocrState === "scanning",
-  ).length;
+  const queuedCount = queue.filter((q) => q.ocrState === "queued").length;
+  const processingCount = queue.filter((q) => q.ocrState === "scanning").length;
   const errorCount = queue.filter((q) => q.ocrState === "error").length;
   const exceptionItems = useMemo(() => queue.filter(isExceptionItem), [queue]);
   const unacknowledgedDupItems = useMemo(
@@ -973,6 +1153,10 @@ export function BatchScannerView({
     itemsToCommit: BatchStagedItem[],
     openLabelsAfter: boolean,
   ) => {
+    if (pendingQrTempIdRef.current) {
+      flashNotice("Scan or skip the pending QR before committing the batch.");
+      return;
+    }
     if (itemsToCommit.length === 0) return;
     setCommitting(true);
     setCommitError("");
@@ -1015,6 +1199,10 @@ export function BatchScannerView({
     openLabelsAfter: boolean,
     bypassDuplicatePrompt = false,
   ) => {
+    if (pendingQrTempIdRef.current) {
+      flashNotice("Scan or skip the pending QR before committing the batch.");
+      return;
+    }
     if (readyItems.length === 0) return;
     setCommitError("");
 
@@ -1038,15 +1226,15 @@ export function BatchScannerView({
     if (scanNotice) return scanNotice;
     switch (shutterPhase) {
       case "waiting_swap":
-        return "Ready — Place stickered binder cover under camera";
+        return "Ready — Place the full binder cover under camera";
       case "motion_detected":
         return "Movement detected — Pull hands clear of cover...";
       case "settling":
-        return qrReadyForCapture
-          ? "QR detected — Auto-snapping..."
-          : "Hold steady — Reading the QR sticker...";
+        return "Hold steady — Capturing the full cover...";
+      case "awaiting_qr":
+        return "Cover captured — Bring its QR sticker close to camera";
       case "captured":
-        return "Captured! Swap next binder into scan zone";
+        return "Cover staged — Swap in the next binder";
       default:
         return "Overhead camera idle";
     }
@@ -1064,7 +1252,7 @@ export function BatchScannerView({
           </div>
           <p className="text-xs text-slate-500 leading-relaxed">
             {intakeMode === "handsfree"
-              ? "Stick pre-printed QR stickers on covers, place under the overhead camera for hands-free auto-snap, and review only exceptions at the end."
+              ? "Auto-capture the full cover first, then bring its QR sticker close to the camera for automatic linking."
               : "Drop bulk cover images or snap manually from a camera to index binders in parallel."}
           </p>
         </div>
@@ -1084,7 +1272,14 @@ export function BatchScannerView({
           </button>
           <button
             type="button"
-            onClick={() => setIntakeMode("standard")}
+            onClick={() => {
+              if (pendingQrTempIdRef.current) {
+                skipPendingQr(
+                  "QR follow-up skipped; the cover remains an exception.",
+                );
+              }
+              setIntakeMode("standard");
+            }}
             className={`min-h-11 px-2 sm:px-3 text-xs font-medium rounded transition-colors text-center ${
               intakeMode === "standard"
                 ? "bg-white text-slate-900 shadow-2xs"
@@ -1164,22 +1359,20 @@ export function BatchScannerView({
             <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <input
                 type="checkbox"
-                checked={requireQrBeforeCapture}
-                onChange={(e) => {
-                  setRequireQrBeforeCapture(e.target.checked);
-                  setQrReadyForCapture(false);
-                }}
+                checked={requireQrAfterCover}
+                onChange={(e) =>
+                  handleRequireQrAfterCoverChange(e.target.checked)
+                }
                 className="mt-0.5 h-5 w-5 shrink-0 accent-orange-600"
               />
               <span className="min-w-0 space-y-0.5">
                 <span className="block text-xs font-semibold text-slate-900">
-                  Require QR code for Manual Snap
+                  Require a QR scan after each cover
                 </span>
                 <span className="block text-[11px] leading-relaxed text-slate-600">
-                  Auto-capture always waits for a readable Folio QR sticker, so
-                  an empty desk is never snapped. With this on, Manual Snap also
-                  checks for a QR code when pressed and refuses to capture
-                  without one.
+                  The full cover is captured first. Then bring its binder
+                  sticker close to the camera; it is scanned and linked
+                  automatically. Turn this off to continue without a sticker.
                 </span>
               </span>
             </label>
@@ -1206,7 +1399,7 @@ export function BatchScannerView({
                       {phaseBanner}
                     </span>
                     <span className="hidden sm:inline font-mono text-[11px] text-slate-300">
-                      Spacebar = manual snap
+                      Spacebar = capture / scan
                     </span>
                   </div>
                 </>
@@ -1217,8 +1410,8 @@ export function BatchScannerView({
                     Point webcam or document camera at your desk scan mat
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    Place a stickered binder cover or flash a Shelf-Switch QR
-                    card — captures automatically when still
+                    Place the full cover under the camera. After capture, bring
+                    its QR sticker close for automatic scanning.
                   </div>
                 </div>
               )}
@@ -1233,7 +1426,20 @@ export function BatchScannerView({
                     className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
                   >
                     <Camera className="w-3.5 h-3.5" />
-                    Manual Snap (Space)
+                    {pendingQrTempId ? "Scan QR Now (Space)" : "Capture Cover (Space)"}
+                  </button>
+                )}
+                {cameraActive && pendingQrTempId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      skipPendingQr(
+                        "QR follow-up skipped; the cover remains an exception.",
+                      )
+                    }
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  >
+                    Skip QR
                   </button>
                 )}
                 <button
@@ -1305,7 +1511,7 @@ export function BatchScannerView({
               <div className="flex items-center justify-between">
                 <span>Success Chime (2-note)</span>
                 <span className="text-emerald-700 font-medium">
-                  QR + Cover captured
+                  QR linked to cover
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -1391,7 +1597,8 @@ export function BatchScannerView({
                   <span>Manual Camera Snap</span>
                 </div>
                 <p className="text-xs text-slate-600">
-                  Click manually to snap each binder cover into the OCR queue.
+                  Capture the full cover, then bring its QR sticker close for
+                  automatic scanning and linking.
                 </p>
               </div>
               {cameraActive ? (
@@ -1421,6 +1628,27 @@ export function BatchScannerView({
               </div>
             )}
 
+            <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <input
+                type="checkbox"
+                checked={requireQrAfterCover}
+                onChange={(e) =>
+                  handleRequireQrAfterCoverChange(e.target.checked)
+                }
+                className="mt-0.5 h-5 w-5 shrink-0 accent-orange-600"
+              />
+              <span className="min-w-0 space-y-0.5">
+                <span className="block text-xs font-semibold text-slate-900">
+                  Require a QR scan after each cover
+                </span>
+                <span className="block text-[11px] leading-relaxed text-slate-600">
+                  The cover is captured first. Bring its sticker close for
+                  automatic scanning; turn this off to continue without a
+                  sticker.
+                </span>
+              </span>
+            </label>
+
             {cameraActive ? (
               <div className="space-y-2.5">
                 <div className="relative bg-slate-950 rounded-lg overflow-hidden aspect-[4/3] sm:aspect-video max-h-none sm:max-h-52 flex items-center justify-center">
@@ -1443,8 +1671,21 @@ export function BatchScannerView({
                   className="w-full min-h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold rounded-lg bg-orange-600 text-white hover:bg-orange-700"
                 >
                   <Camera className="w-4 h-4" />
-                  Snap Cover Photo to OCR Queue
+                  {pendingQrTempId ? "Scan QR Now" : "Capture Cover Photo"}
                 </button>
+                {pendingQrTempId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      skipPendingQr(
+                        "QR follow-up skipped; the cover remains an exception.",
+                      )
+                    }
+                    className="w-full min-h-11 inline-flex items-center justify-center gap-2 px-4 text-sm font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  >
+                    Skip QR
+                  </button>
+                )}
               </div>
             ) : (
               <div className="h-24 bg-slate-50 border border-slate-200 rounded flex items-center justify-center text-xs text-slate-500">
@@ -1508,9 +1749,14 @@ export function BatchScannerView({
             <span className="font-semibold text-emerald-700">
               {readyItems.length} ready
             </span>
-            {scanningCount > 0 && (
+            {processingCount > 0 && (
               <span className="ml-2 text-amber-700">
-                · {scanningCount} scanning
+                · {processingCount} processing
+              </span>
+            )}
+            {queuedCount > 0 && (
+              <span className="ml-2 text-slate-600">
+                · {queuedCount} waiting
               </span>
             )}
             {blockedStickerDupCount > 0 && (
@@ -1529,6 +1775,11 @@ export function BatchScannerView({
                 · {exceptionItems.length} exceptions
               </span>
             )}
+            {pendingQrTempId && (
+              <span className="ml-2 text-orange-700 font-medium">
+                · waiting for close-up QR scan
+              </span>
+            )}
             {errorCount > 0 && (
               <span className="ml-2 text-red-700">· {errorCount} failed</span>
             )}
@@ -1536,7 +1787,11 @@ export function BatchScannerView({
 
           <button
             type="button"
-            disabled={readyItems.length === 0 || checkingDuplicates}
+            disabled={
+              readyItems.length === 0 ||
+              checkingDuplicates ||
+              pendingQrTempId !== null
+            }
             onClick={() => runPreCommitDuplicateCheck(readyItems)}
             className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
@@ -1553,7 +1808,10 @@ export function BatchScannerView({
           <button
             type="button"
             disabled={
-              readyItems.length === 0 || committing || checkingDuplicates
+              readyItems.length === 0 ||
+              committing ||
+              checkingDuplicates ||
+              pendingQrTempId !== null
             }
             onClick={() => handleCommitBatch(false)}
             className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
@@ -1567,7 +1825,10 @@ export function BatchScannerView({
           <button
             type="button"
             disabled={
-              readyItems.length === 0 || committing || checkingDuplicates
+              readyItems.length === 0 ||
+              committing ||
+              checkingDuplicates ||
+              pendingQrTempId !== null
             }
             onClick={() => handleCommitBatch(true)}
             className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50"
@@ -1816,7 +2077,7 @@ export function BatchScannerView({
                           <span className="inline-flex items-center gap-1.5 text-amber-700 font-medium">
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             {item.ocrState === "queued"
-                              ? "Queued for OCR..."
+                              ? "Waiting for OCR slot..."
                               : "Extracting cover metadata..."}
                           </span>
                         ) : item.ocrState === "error" ? (
@@ -1838,9 +2099,24 @@ export function BatchScannerView({
                         )}
 
                         {item.qrDetected === false && (
-                          <span className="inline-flex items-center gap-1 text-red-700 font-medium">
-                            <AlertTriangle className="w-3.5 h-3.5" />· No valid
-                            Folio QR sticker on cover
+                          <span
+                            className={`inline-flex items-center gap-1 font-medium ${
+                              pendingQrTempId === item.tempId
+                                ? "text-amber-700"
+                                : "text-red-700"
+                            }`}
+                          >
+                            {pendingQrTempId === item.tempId ? (
+                              <>
+                                <QrCode className="w-3.5 h-3.5" />
+                                Waiting for close-up QR scan
+                              </>
+                            ) : (
+                              <>
+                                <AlertTriangle className="w-3.5 h-3.5" />· No
+                                valid Folio QR sticker on cover
+                              </>
+                            )}
                           </span>
                         )}
 

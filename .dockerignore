@@ -5,6 +5,12 @@ data
 .git
 .qoder
 .aistudio
+.venv
+.pytest_cache
+__pycache__
+*.py[cod]
+/src/dataset
+/src/classifier/artifacts
 .env
 .env.*
 !.env.example

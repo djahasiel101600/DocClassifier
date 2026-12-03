@@ -11,6 +11,24 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+const DEFAULT_OCR_SERVICE_TIMEOUT_MS = 1_500_000;
+const MAX_OCR_SERVICE_TIMEOUT_MS = 3_600_000;
+const configuredOcrServiceTimeout = process.env.OCR_SERVICE_REQUEST_TIMEOUT_MS;
+const OCR_SERVICE_REQUEST_TIMEOUT_MS = configuredOcrServiceTimeout
+  ? Number(configuredOcrServiceTimeout)
+  : DEFAULT_OCR_SERVICE_TIMEOUT_MS;
+if (
+  !Number.isSafeInteger(OCR_SERVICE_REQUEST_TIMEOUT_MS) ||
+  OCR_SERVICE_REQUEST_TIMEOUT_MS < 1_000 ||
+  OCR_SERVICE_REQUEST_TIMEOUT_MS > MAX_OCR_SERVICE_TIMEOUT_MS
+) {
+  throw new Error(
+    'OCR_SERVICE_REQUEST_TIMEOUT_MS must be an integer between 1000 and 3600000.',
+  );
+}
+const OCR_SERVICE_URL = (
+  process.env.OCR_SERVICE_URL?.trim() || 'http://127.0.0.1:8000'
+).replace(/\/+$/, '');
 const DATA_DIR = path.resolve(__dirname, 'data');
 const COVERS_DIR = path.resolve(DATA_DIR, 'covers');
 const DB_PATH = process.env.DB_PATH
@@ -169,23 +187,32 @@ function matchCategoryId(
     if (exact) return exact.id;
   }
   const haystack = `${title} ${rawText}`.toLowerCase();
-  for (const cat of categories) {
-    if (haystack.includes(cat.code_prefix.toLowerCase())) {
-      return cat.id;
-    }
+  const matches = categories.filter((cat) => {
     const kwList = cat.keywords
       .split(',')
       .map((k) => k.trim().toLowerCase())
-      .filter(Boolean);
-    if (kwList.some((kw) => haystack.includes(kw))) {
-      return cat.id;
-    }
-  }
-  return categories[0]?.id ?? null;
+      .filter((keyword) => keyword.length >= 3);
+    return kwList.some((keyword) => haystack.includes(keyword));
+  });
+  return matches.length === 1 ? matches[0].id : null;
 }
 
 const app = express();
 app.use(express.json({ limit: '15mb' }));
+
+app.get('/api/ocr/config', (_req: Request, res: Response) => {
+  const provider = (process.env.OCR_PROVIDER || 'openrouter').trim().toLowerCase();
+  if (provider !== 'openrouter' && provider !== 'ollama') {
+    res.status(500).json({ error: 'OCR_PROVIDER must be either "openrouter" or "ollama".' });
+    return;
+  }
+
+  res.json({
+    provider,
+    maxConcurrency: provider === 'ollama' ? 1 : 3,
+    timeoutMs: OCR_SERVICE_REQUEST_TIMEOUT_MS,
+  });
+});
 
 // Safely serve stored binder cover images
 app.get('/api/covers/:filename', (req: Request, res: Response) => {
@@ -202,14 +229,12 @@ app.get('/api/covers/:filename', (req: Request, res: Response) => {
   res.sendFile(resolved);
 });
 
-// Server-side OpenRouter Vision Cover-Page OCR & Auto-Categorization
+// Server-side cover-page OCR and auto-categorization.
 app.post('/api/ocr/cover', async (req: Request, res: Response) => {
   try {
-    const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-    if (!apiKey) {
-      res.status(503).json({
-        error: 'OPENROUTER_API_KEY is not configured on the server. Add it to the server environment.',
-      });
+    const provider = (process.env.OCR_PROVIDER || 'openrouter').trim().toLowerCase();
+    if (provider !== 'openrouter' && provider !== 'ollama') {
+      res.status(500).json({ error: 'OCR_PROVIDER must be either "openrouter" or "ollama".' });
       return;
     }
 
@@ -219,163 +244,114 @@ app.post('/api/ocr/cover', async (req: Request, res: Response) => {
       return;
     }
 
-    const allowedMimeTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
-    const normalizedMime = mimeType.toLowerCase() === 'image/jpg' ? 'image/jpeg' : mimeType.toLowerCase();
-    if (!allowedMimeTypes.has(normalizedMime)) {
+    const normalizedMime = mimeType.toLowerCase() === 'image/jpg'
+      ? 'image/jpeg'
+      : mimeType.toLowerCase();
+    if (!new Set(['image/jpeg', 'image/png', 'image/webp']).has(normalizedMime)) {
       res.status(400).json({ error: 'Unsupported image format. Please use JPEG, PNG, or WebP.' });
       return;
     }
 
     const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
-    if (cleanBase64.length > 11_000_000) {
-      res.status(400).json({ error: 'Image is too large (max ~8MB).' });
+    if (
+      cleanBase64.length === 0 ||
+      cleanBase64.length > 11_000_000 ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(cleanBase64)
+    ) {
+      res.status(400).json({ error: 'Image data is empty, invalid, or too large (maximum ~8 MB).' });
+      return;
+    }
+
+    const imageBytes = Buffer.from(cleanBase64, 'base64');
+    if (imageBytes.length > 8 * 1024 * 1024) {
+      res.status(400).json({ error: 'Image is too large (maximum 8 MB).' });
+      return;
+    }
+
+    const form = new FormData();
+    form.append(
+      'file',
+      new Blob([imageBytes], { type: normalizedMime }),
+      normalizedMime === 'image/png' ? 'cover.png' : normalizedMime === 'image/webp' ? 'cover.webp' : 'cover.jpg',
+    );
+    const serviceResponse = await fetch(`${OCR_SERVICE_URL}/process`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(OCR_SERVICE_REQUEST_TIMEOUT_MS),
+    });
+    const responseBody = await serviceResponse.text();
+    let responseValue: unknown;
+    try {
+      responseValue = JSON.parse(responseBody);
+    } catch {
+      res.status(502).json({
+        error: `OCR service returned a non-JSON response (HTTP ${serviceResponse.status}).`,
+      });
+      return;
+    }
+
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+      value !== null && typeof value === 'object' && !Array.isArray(value);
+    if (!isRecord(responseValue)) {
+      res.status(502).json({ error: 'OCR service returned an invalid response.' });
+      return;
+    }
+    if (!serviceResponse.ok) {
+      const detail = typeof responseValue.detail === 'string'
+        ? responseValue.detail
+        : typeof responseValue.error === 'string'
+          ? responseValue.error
+          : `OCR service returned HTTP ${serviceResponse.status}.`;
+      res.status(serviceResponse.status >= 400 && serviceResponse.status < 500 ? serviceResponse.status : 502)
+        .json({ error: detail });
+      return;
+    }
+
+    const getString = (key: string): string => {
+      const value = responseValue[key];
+      return typeof value === 'string' ? value.trim() : '';
+    };
+    const title = getString('title');
+    const rawCoverText = getString('rawCoverText');
+    const suggestedPrefix = getString('suggestedCategoryPrefix');
+    const confidenceValue = getString('confidence').toLowerCase();
+    if (!title || !rawCoverText || !['high', 'medium', 'low'].includes(confidenceValue)) {
+      res.status(502).json({ error: 'OCR service omitted required title, transcript, or confidence data.' });
       return;
     }
 
     const categories = db
       .prepare(`SELECT id, name, code_prefix, keywords FROM categories ORDER BY id ASC`)
       .all() as Array<{ id: number; name: string; code_prefix: string; keywords: string }>;
-
-    const categoryCatalogText = categories
-      .map((c) => `- ${c.code_prefix}: ${c.name} (keywords: ${c.keywords})`)
-      .join('\n');
-
-    const prompt = `You are a physical records indexing specialist. Read this photograph or scan of a physical office binder cover page and extract its structured archival metadata accurately.
-
-Available document categories:
-${categoryCatalogText}
-
-Instructions:
-1. Extract the concise canonical binder title as it appears on the cover (for example: "SDN LFPS RADAI May 1-31, 2025 1 of 2" or "SDN COB RD June 1-30, 2025").
-2. Separate the unit/office code (e.g. "SDN", "REGION X", "FINANCE") and record series code (e.g. "LFPS RADAI", "COB RD", "CARP RD").
-3. Extract the exact date coverage / period string (e.g. "June 1-30, 2025", "Feb. 1-28, 2026") if shown.
-4. Extract volume/part designation (e.g. "1 of 2", "Vol. 2", or "Single Volume" if unspecified).
-5. Pick the best matching category code_prefix from the list above (e.g., RADAI, RD, LFPS, COB, CARP, GEN).
-6. Transcribe key visible cover text into rawCoverText.
-7. Rate extraction confidence ("high", "medium", or "low") and explain briefly if blurry, handwritten, or partially obscured.
-Use an empty string for unknown fields. Return only the requested structured data.`;
-
-    const providerResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      signal: AbortSignal.timeout(60_000),
-      body: JSON.stringify({
-        model: process.env.OPENROUTER_MODEL?.trim() || 'openrouter/free',
-        messages: [{
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            {
-              type: 'image_url',
-              image_url: {
-                url: `data:${normalizedMime};base64,${cleanBase64}`,
-                detail: 'auto',
-              },
-            },
-          ],
-        }],
-        response_format: {
-          type: 'json_schema',
-          json_schema: {
-            name: 'binder_cover_metadata',
-            strict: true,
-            schema: {
-              type: 'object',
-              properties: {
-                title: { type: 'string', description: 'Canonical binder title from cover page.' },
-                unitCode: { type: 'string', description: 'Unit, office, or branch code if present.' },
-                seriesCode: { type: 'string', description: 'Document series or report code.' },
-                dateCoverage: { type: 'string', description: 'Date range or fiscal period covered.' },
-                volumeInfo: { type: 'string', description: 'Volume or part label such as 1 of 2.' },
-                suggestedCategoryPrefix: { type: 'string', description: 'Matching category code prefix.' },
-                rawCoverText: { type: 'string', description: 'Transcribed text visible on the cover.' },
-                confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
-                confidenceReason: { type: 'string', description: 'Brief note on legibility or ambiguities.' },
-              },
-              required: [
-                'title',
-                'unitCode',
-                'seriesCode',
-                'dateCoverage',
-                'volumeInfo',
-                'suggestedCategoryPrefix',
-                'rawCoverText',
-                'confidence',
-                'confidenceReason',
-              ],
-              additionalProperties: false,
-            },
-          },
-        },
-        provider: { require_parameters: true },
-      }),
-    });
-
-    const responseData: unknown = await providerResponse.json();
-    const isRecord = (value: unknown): value is Record<string, unknown> =>
-      value !== null && typeof value === 'object' && !Array.isArray(value);
-    const responseRecord = isRecord(responseData) ? responseData : null;
-
-    if (!providerResponse.ok) {
-      const errorRecord = responseRecord && isRecord(responseRecord.error) ? responseRecord.error : null;
-      const errorMessage = typeof errorRecord?.message === 'string'
-        ? errorRecord.message
-        : `OpenRouter request failed with status ${providerResponse.status}.`;
-      res.status(providerResponse.status).json({ error: errorMessage });
-      return;
-    }
-
-    const choices = Array.isArray(responseRecord?.choices) ? responseRecord.choices : [];
-    const firstChoice = isRecord(choices[0]) ? choices[0] : null;
-    const message = firstChoice && isRecord(firstChoice.message) ? firstChoice.message : null;
-    const rawJson = typeof message?.content === 'string' ? message.content.trim() : '';
-    if (!rawJson) {
-      res.status(502).json({ error: 'OpenRouter returned no structured OCR result.' });
-      return;
-    }
-
-    let parsedValue: unknown;
-    try {
-      parsedValue = JSON.parse(rawJson);
-    } catch {
-      res.status(502).json({ error: 'OpenRouter returned invalid JSON for the OCR result.' });
-      return;
-    }
-    if (!isRecord(parsedValue)) {
-      res.status(502).json({ error: 'OpenRouter returned an invalid OCR result.' });
-      return;
-    }
-    const getString = (key: string, fallback = ''): string => {
-      const value = parsedValue[key];
-      return typeof value === 'string' ? value : fallback;
-    };
-
-    const title = getString('title', 'Untitled Physical Binder').trim() || 'Untitled Physical Binder';
-    const rawCoverText = getString('rawCoverText').trim();
-    const suggestedPrefix = getString('suggestedCategoryPrefix').trim();
-    const matchedCategoryId = matchCategoryId(suggestedPrefix, rawCoverText, title, categories);
-
-    const confRaw = getString('confidence', 'medium').toLowerCase();
-    const confidence = confRaw === 'high' || confRaw === 'low' ? confRaw : 'medium';
+    const matchedCategoryId = matchCategoryId(
+      suggestedPrefix,
+      rawCoverText,
+      title,
+      categories,
+    );
 
     res.json({
       title,
-      unitCode: getString('unitCode').trim(),
-      seriesCode: getString('seriesCode').trim(),
-      dateCoverage: getString('dateCoverage').trim(),
-      volumeInfo: getString('volumeInfo', 'Single Volume').trim() || 'Single Volume',
+      unitCode: getString('unitCode'),
+      seriesCode: getString('seriesCode'),
+      dateCoverage: getString('dateCoverage'),
+      volumeInfo: getString('volumeInfo'),
       suggestedCategoryPrefix: suggestedPrefix,
       matchedCategoryId,
       rawCoverText,
-      confidence,
-      confidenceReason: getString('confidenceReason').trim(),
+      confidence: confidenceValue,
+      confidenceReason: getString('confidenceReason'),
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'OCR processing failed.';
-    res.status(500).json({ error: message });
+    const isTimeout = err instanceof Error && (
+      err.name === 'TimeoutError' || err.name === 'AbortError'
+    );
+    const message = isTimeout
+      ? `OCR service did not respond within ${OCR_SERVICE_REQUEST_TIMEOUT_MS} ms. The cover remains staged and can be retried.`
+      : err instanceof Error
+        ? `Unable to reach the OCR service: ${err.message}`
+        : 'OCR processing failed.';
+    res.status(isTimeout ? 504 : 502).json({ error: message });
   }
 });
 

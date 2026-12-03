@@ -26,3 +26,10 @@ npm-debug.log*
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Python prototype
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+src/classifier/artifacts/

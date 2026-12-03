@@ -38,7 +38,17 @@ export interface BinderQueryParams {
   sortDir?: 'asc' | 'desc';
 }
 
+export interface OcrConfig {
+  provider: 'openrouter' | 'ollama';
+  maxConcurrency: number;
+  timeoutMs: number;
+}
+
 export const api = {
+  getOcrConfig(): Promise<OcrConfig> {
+    return request<OcrConfig>('/api/ocr/config');
+  },
+
   getBinders(params: BinderQueryParams = {}): Promise<Binder[]> {
     const qs = new URLSearchParams();
     if (params.search) qs.set('search', params.search);
