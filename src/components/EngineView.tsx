@@ -48,6 +48,16 @@ const FIELD_TYPE_LABEL: Record<string, string> = Object.fromEntries(
   FIELD_TYPES.map((t) => [t.value, t.label]),
 );
 
+/* Shared interaction tokens: one focus ring, one set of button styles. */
+const FOCUS =
+  "focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2";
+const BTN_BASE = `inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+const BTN_PRIMARY = `${BTN_BASE} bg-orange-600 text-white hover:bg-orange-700`;
+const BTN_DARK = `${BTN_BASE} bg-slate-900 text-white hover:bg-slate-800`;
+const BTN_OUTLINE = `${BTN_BASE} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
+const BTN_SMALL = `inline-flex min-h-9 items-center gap-1 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition-colors motion-reduce:transition-none hover:bg-slate-50 ${FOCUS}`;
+const ICON_BTN = `rounded-md p-2 text-slate-500 transition-colors motion-reduce:transition-none hover:bg-slate-200 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-30 ${FOCUS}`;
+
 const INPUT =
   "w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 " +
   "focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-200 min-h-10";
@@ -180,7 +190,7 @@ function TagInput({
             type="button"
             onClick={() => onChange(values.filter((item) => item !== value))}
             aria-label={`Remove ${value}`}
-            className="rounded-full p-0.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+            className="rounded-full p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
           >
             <X className="h-3 w-3" />
           </button>
@@ -226,7 +236,7 @@ function Badge({
   };
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${tones[tone]}`}
+      className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${tones[tone]}`}
     >
       {children}
     </span>
@@ -255,6 +265,64 @@ function Field({
       {children}
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
+  );
+}
+
+/* A single labelled number, used for every stats grid on the page. */
+function Stat({
+  label,
+  value,
+  mono = true,
+  emphasis = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  emphasis?: boolean;
+}) {
+  return (
+    <div>
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd
+        className={`tabular-nums text-slate-900 ${mono ? "font-mono text-sm" : ""} ${
+          emphasis ? "text-base font-semibold" : ""
+        }`}
+      >
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function StatTile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="mt-0.5 text-lg font-semibold tabular-nums text-slate-900">
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function DismissButton({
+  onClick,
+  label,
+  hover = "hover:bg-slate-100 hover:text-slate-700",
+}: {
+  onClick: () => void;
+  label: string;
+  hover?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className={`rounded-md p-1.5 text-slate-400 transition-colors motion-reduce:transition-none ${hover} focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500`}
+    >
+      <X className="h-4 w-4" />
+    </button>
   );
 }
 
@@ -620,17 +688,23 @@ export function EngineView() {
   return (
     <div className="space-y-4">
       {/* ----------------------------- Header ----------------------------- */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <section
+        aria-labelledby="engine-heading"
+        className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+      >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="rounded-lg bg-orange-50 p-2 text-orange-700">
-              <Cpu className="h-5 w-5" />
+              <Cpu className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2
+                id="engine-heading"
+                className="text-base font-semibold text-slate-900"
+              >
                 Engine &amp; Learning Loop
               </h2>
-              <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
+              <p className="mt-1 max-w-prose text-sm leading-relaxed text-slate-600">
                 There is no language model behind this reader. Text comes from a
                 local PaddleOCR engine, and naming only improves when a clerk
                 corrects a field. Every correction is recorded the moment it is
@@ -643,10 +717,10 @@ export function EngineView() {
               type="button"
               onClick={() => void rebuildLexicon()}
               disabled={rebuilding || training}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              className={BTN_OUTLINE}
             >
               {rebuilding ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
               ) : (
                 <SpellCheck className="h-4 w-4" />
               )}
@@ -656,10 +730,10 @@ export function EngineView() {
               type="button"
               onClick={() => void trainClassifier()}
               disabled={training || loading || rebuilding}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-orange-600 px-4 text-sm font-semibold text-white hover:bg-orange-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              className={BTN_PRIMARY}
             >
               {training ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
               ) : (
                 <WandSparkles className="h-4 w-4" />
               )}
@@ -680,75 +754,74 @@ export function EngineView() {
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <Cpu className="h-3.5 w-3.5" /> Recognition engine
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+              <Cpu className="h-3.5 w-3.5" aria-hidden="true" /> Recognition
+              engine
             </h3>
             {engineConfig ? (
-              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-                {[
-                  { label: "Engine", value: engineConfig.engine },
-                  { label: "Device", value: engineConfig.device.toUpperCase() },
-                  {
-                    label: "Max dimension",
-                    value: `${engineConfig.maxDimension}px`,
-                  },
-                  {
-                    label: "Workers",
-                    value: String(engineConfig.concurrency),
-                  },
-                ].map((stat) => (
-                  <div key={stat.label}>
-                    <dt className="text-slate-500">{stat.label}</dt>
-                    <dd className="font-mono text-slate-900">{stat.value}</dd>
-                  </div>
-                ))}
+              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+                <Stat label="Engine" value={engineConfig.engine} />
+                <Stat
+                  label="Device"
+                  value={engineConfig.device.toUpperCase()}
+                />
+                <Stat
+                  label="Max dimension"
+                  value={`${engineConfig.maxDimension}px`}
+                />
+                <Stat label="Workers" value={String(engineConfig.concurrency)} />
               </dl>
             ) : (
-              <p className="mt-2 text-xs text-slate-500">
+              <p
+                className="mt-2 text-xs text-slate-500"
+                role="status"
+                aria-live="polite"
+              >
                 {corpusError ? "Unavailable" : "Reading configuration..."}
               </p>
             )}
             {engineConfig && engineConfig.models.length > 0 && (
-              <p className="mt-2 truncate font-mono text-[11px] text-slate-500">
+              <p
+                className="mt-2 truncate font-mono text-[11px] text-slate-500"
+                title={engineConfig.models.join(" · ")}
+              >
                 {engineConfig.models.join(" · ")}
               </p>
             )}
           </div>
 
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <Database className="h-3.5 w-3.5" /> Training corpus
+            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+              <Database className="h-3.5 w-3.5" aria-hidden="true" /> Training
+              corpus
             </h3>
             {corpus ? (
-              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-                {[
-                  { label: "Transcripts", value: String(corpus.documents) },
-                  { label: "Classes", value: String(corpus.classes) },
-                  {
-                    label: "Corrections",
-                    value: String(corpus.corrections),
-                  },
-                  {
-                    label: "Not yet trained",
-                    value: String(corpus.correctionsPending),
-                  },
-                ].map((stat) => (
-                  <div key={stat.label}>
-                    <dt className="text-slate-500">{stat.label}</dt>
-                    <dd className="font-mono text-slate-900">{stat.value}</dd>
-                  </div>
-                ))}
+              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+                <Stat label="Transcripts" value={String(corpus.documents)} />
+                <Stat label="Classes" value={String(corpus.classes)} />
+                <Stat label="Corrections" value={String(corpus.corrections)} />
+                <Stat
+                  label="Not yet trained"
+                  value={String(corpus.correctionsPending)}
+                />
               </dl>
             ) : (
-              <p className="mt-2 text-xs text-slate-500">
+              <p
+                className="mt-2 text-xs text-slate-500"
+                role="status"
+                aria-live="polite"
+              >
                 {corpusError ? "Unavailable" : "Reading corpus..."}
               </p>
             )}
             {corpus && corpus.correctionsPending > 0 && (
-              <p className="mt-2 text-[11px] leading-snug text-amber-800">
-                {corpus.correctionsPending} correction
-                {corpus.correctionsPending === 1 ? "" : "s"} not yet folded in
-                — refine the classifier or rebuild the lexicon to use them.
+              <p className="mt-2 flex items-start gap-1.5 rounded-md bg-amber-100/70 px-2 py-1.5 text-[11px] leading-snug text-amber-900">
+                <TriangleAlert className="mt-px h-3 w-3 shrink-0" />
+                <span>
+                  {corpus.correctionsPending} correction
+                  {corpus.correctionsPending === 1 ? "" : "s"} not yet folded in
+                  — refine the classifier or rebuild the lexicon to use them.
+                </span>
               </p>
             )}
           </div>
@@ -758,9 +831,10 @@ export function EngineView() {
           <div>
             <label
               htmlFor="ocr-training-token"
-              className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-950"
+              className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-amber-950"
             >
-              <KeyRound className="h-3.5 w-3.5" /> Training access token
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> Training
+              access token
               {token.trim() && (
                 <span className="ml-1 inline-flex items-center gap-1 font-medium text-emerald-700">
                   <CircleCheck className="h-3.5 w-3.5" /> Ready
@@ -775,14 +849,14 @@ export function EngineView() {
                 value={token}
                 onChange={(event) => setToken(event.target.value)}
                 placeholder="Set OCR_TRAINING_TOKEN on the server"
-                className={`${INPUT} border-amber-300 pr-10`}
+                className={`${INPUT} border-amber-300 pr-11`}
               />
               <button
                 type="button"
                 onClick={() => setShowToken((v) => !v)}
                 aria-label={showToken ? "Hide token" : "Show token"}
                 aria-pressed={showToken}
-                className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-2 text-slate-500 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-2 text-slate-500 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
               >
                 {showToken ? (
                   <EyeOff className="h-4 w-4" />
@@ -797,7 +871,7 @@ export function EngineView() {
             </p>
           </div>
           <div className="flex items-start gap-2 text-xs leading-relaxed text-amber-950 sm:pt-6">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" />
+            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             Refining trains the document-type classifier from the transcript
             corpus plus confirmed corrections. It does not fine-tune the
             recognition models.
@@ -813,14 +887,11 @@ export function EngineView() {
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <span className="flex-1">{error}</span>
-          <button
-            type="button"
+          <DismissButton
             onClick={() => setError("")}
-            aria-label="Dismiss error"
-            className="rounded p-1 hover:bg-red-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
-          >
-            <X className="h-4 w-4" />
-          </button>
+            label="Dismiss error"
+            hover="hover:bg-red-100 hover:text-red-800"
+          />
         </div>
       )}
       {notice && (
@@ -830,14 +901,11 @@ export function EngineView() {
         >
           <CircleCheck className="mt-0.5 h-4 w-4 shrink-0" />
           <span className="flex-1">{notice}</span>
-          <button
-            type="button"
+          <DismissButton
             onClick={() => setNotice("")}
-            aria-label="Dismiss message"
-            className="rounded p-1 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-          >
-            <X className="h-4 w-4" />
-          </button>
+            label="Dismiss message"
+            hover="hover:bg-emerald-100 hover:text-emerald-800"
+          />
         </div>
       )}
 
@@ -847,44 +915,37 @@ export function EngineView() {
           role="status"
           className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600"
         >
-          <Loader2 className="h-4 w-4 animate-spin text-orange-600" /> Refining
-          the classifier. This can take a moment.
+          <Loader2 className="h-4 w-4 animate-spin text-orange-600 motion-reduce:animate-none" />{" "}
+          Refining the classifier. This can take a moment.
         </div>
       )}
 
       {lexiconResult && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <section
+          aria-label="Lexicon rebuild results"
+          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+        >
           <div className="flex items-start justify-between gap-3">
             <h3 className="text-sm font-semibold text-slate-900">
               Lexicon rebuild
             </h3>
-            <button
-              type="button"
+            <DismissButton
               onClick={() => setLexiconResult(null)}
-              aria-label="Dismiss lexicon results"
-              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-            >
-              <X className="h-4 w-4" />
-            </button>
+              label="Dismiss lexicon results"
+            />
           </div>
 
           <dl className="mt-3 grid grid-cols-3 gap-3">
-            {[
-              { label: "Words in lexicon", value: String(lexiconResult.words) },
-              { label: "Added", value: String(lexiconResult.added.length) },
-              { label: "Before", value: String(lexiconResult.previousWords) },
-            ].map((stat) => (
-              <div key={stat.label} className="rounded-lg bg-slate-50 px-3 py-2">
-                <dt className="text-xs text-slate-500">{stat.label}</dt>
-                <dd className="mt-0.5 text-base font-semibold text-slate-900">
-                  {stat.value}
-                </dd>
-              </div>
-            ))}
+            <StatTile
+              label="Words in lexicon"
+              value={String(lexiconResult.words)}
+            />
+            <StatTile label="Added" value={String(lexiconResult.added.length)} />
+            <StatTile label="Before" value={String(lexiconResult.previousWords)} />
           </dl>
 
           {lexiconResult.added.length > 0 ? (
-            <p className="mt-3 break-words font-mono text-[11px] leading-relaxed text-slate-600">
+            <p className="mt-3 max-h-32 overflow-y-auto break-words rounded-lg bg-slate-50 p-2.5 font-mono text-[11px] leading-relaxed text-slate-600">
               {lexiconResult.added.join(" · ")}
             </p>
           ) : (
@@ -902,47 +963,34 @@ export function EngineView() {
       )}
 
       {trainingResult && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <section
+          aria-label="Classifier results"
+          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
+        >
           <div className="flex items-start justify-between gap-3">
             <h3 className="text-sm font-semibold text-slate-900">
               Document-type classifier results
             </h3>
-            <button
-              type="button"
+            <DismissButton
               onClick={() => setTrainingResult(null)}
-              aria-label="Dismiss results"
-              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-            >
-              <X className="h-4 w-4" />
-            </button>
+              label="Dismiss results"
+            />
           </div>
 
           <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              {
-                label: "Transcripts",
-                value: String(trainingResult.documents),
-              },
-              { label: "Classes", value: String(trainingResult.classes) },
-              {
-                label: "Held-out accuracy",
-                value: toPercent(trainingResult.validation.accuracy),
-              },
-              {
-                label: "Macro-F1",
-                value: toPercent(trainingResult.validation.macroF1),
-              },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                className="rounded-lg bg-slate-50 px-3 py-2"
-              >
-                <dt className="text-xs text-slate-500">{stat.label}</dt>
-                <dd className="mt-0.5 text-base font-semibold text-slate-900">
-                  {stat.value}
-                </dd>
-              </div>
-            ))}
+            <StatTile
+              label="Transcripts"
+              value={String(trainingResult.documents)}
+            />
+            <StatTile label="Classes" value={String(trainingResult.classes)} />
+            <StatTile
+              label="Held-out accuracy"
+              value={toPercent(trainingResult.validation.accuracy)}
+            />
+            <StatTile
+              label="Macro-F1"
+              value={toPercent(trainingResult.validation.macroF1)}
+            />
           </dl>
 
           <p className="mt-3 text-sm text-slate-600">
@@ -950,24 +998,40 @@ export function EngineView() {
             {trainingResult.classes} classes, including{" "}
             {trainingResult.corrections} confirmed correction
             {trainingResult.corrections === 1 ? "" : "s"}. Artifacts were
-            written to {trainingResult.datasetPath}.
+            written to{" "}
+            <span className="break-all font-mono text-xs">
+              {trainingResult.datasetPath}
+            </span>
+            .
           </p>
 
           {Object.keys(trainingResult.perClass).length > 0 && (
-            <div className="mt-4 overflow-x-auto">
+            <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
               <table className="w-full min-w-[320px] text-left text-xs">
-                <thead className="border-b border-slate-200 text-slate-500">
+                <caption className="sr-only">
+                  Transcripts per document type
+                </caption>
+                <thead className="bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="py-2 pr-3 font-medium">Document type</th>
-                    <th className="py-2 font-medium">Transcripts</th>
+                    <th scope="col" className="px-3 py-2 font-medium">
+                      Document type
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-3 py-2 text-right font-medium"
+                    >
+                      Transcripts
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {Object.entries(trainingResult.perClass).map(
                     ([documentType, count]) => (
                       <tr key={documentType}>
-                        <td className="py-2 pr-3 font-mono">{documentType}</td>
-                        <td className="py-2 font-mono">{count}</td>
+                        <td className="px-3 py-2 font-mono">{documentType}</td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">
+                          {count}
+                        </td>
                       </tr>
                     ),
                   )}
@@ -987,12 +1051,15 @@ export function EngineView() {
       {/* ----------------------------- Main grid ----------------------------- */}
       <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         {/* Document type list */}
-        <section className="self-start overflow-hidden rounded-xl border border-slate-200 bg-white lg:sticky lg:top-4">
+        <section
+          aria-label="Document types"
+          className="self-start overflow-hidden rounded-xl border border-slate-200 bg-white lg:sticky lg:top-4"
+        >
           <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-3">
             <h3 className="text-sm font-semibold text-slate-800">
               Document types
               {schemas.length > 0 && (
-                <span className="ml-1.5 font-normal text-slate-500">
+                <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
                   {schemas.length}
                 </span>
               )}
@@ -1000,10 +1067,10 @@ export function EngineView() {
             <button
               type="button"
               onClick={beginNewSchema}
-              className={`inline-flex min-h-9 items-center gap-1 rounded-md border px-2.5 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
+              className={`inline-flex min-h-9 items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors motion-reduce:transition-none ${FOCUS} ${
                 creating
                   ? "border-orange-300 bg-orange-50 text-orange-900"
-                  : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                  : "border-slate-300 text-slate-700 hover:bg-slate-50"
               }`}
             >
               <Plus className="h-3.5 w-3.5" /> New
@@ -1025,14 +1092,15 @@ export function EngineView() {
           )}
 
           {loading ? (
-            <div className="space-y-2 p-3" aria-busy="true">
+            <div className="space-y-2 p-3" aria-busy="true" role="status">
               <div className="flex items-center gap-2 text-sm text-slate-500">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading schemas...
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />{" "}
+                Loading schemas...
               </div>
               {[0, 1, 2].map((i) => (
                 <div
                   key={i}
-                  className="h-11 animate-pulse rounded-lg bg-slate-100"
+                  className="h-11 animate-pulse rounded-lg bg-slate-100 motion-reduce:animate-none"
                 />
               ))}
             </div>
@@ -1044,7 +1112,7 @@ export function EngineView() {
             >
               {creating && (
                 <div className="mb-1 rounded-lg bg-orange-50 px-3 py-2 text-orange-950 ring-1 ring-orange-200">
-                  <span className="block text-sm font-medium">
+                  <span className="block truncate text-sm font-medium">
                     {draft.displayName.trim() || "New document type"}
                   </span>
                   <span className="mt-0.5 block text-xs text-orange-800">
@@ -1062,10 +1130,10 @@ export function EngineView() {
                     aria-selected={active}
                     key={schema.documentType}
                     onClick={() => selectSchema(schema)}
-                    className={`mb-1 w-full rounded-lg px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
+                    className={`mb-1 w-full rounded-lg border-l-4 px-3 py-2 text-left transition-colors motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
                       active
-                        ? "bg-orange-50 text-orange-950 ring-1 ring-orange-200"
-                        : "text-slate-700 hover:bg-slate-50"
+                        ? "border-orange-500 bg-orange-50 text-orange-950"
+                        : "border-transparent text-slate-700 hover:bg-slate-50"
                     }`}
                   >
                     <span className="flex items-center justify-between gap-2">
@@ -1077,6 +1145,7 @@ export function EngineView() {
                           <span
                             className="h-2 w-2 rounded-full bg-orange-500"
                             title="Unsaved changes"
+                            aria-label="Unsaved changes"
                           />
                         )}
                         <Badge tone={schema.builtIn ? "slate" : "blue"}>
@@ -1105,7 +1174,10 @@ export function EngineView() {
         </section>
 
         {/* Editor */}
-        <section className="rounded-xl border border-slate-200 bg-white">
+        <section
+          aria-label="Schema editor"
+          className="min-w-0 rounded-xl border border-slate-200 bg-white"
+        >
           {selectedSchema || creating ? (
             <>
               {/* Sticky action bar */}
@@ -1139,7 +1211,7 @@ export function EngineView() {
                       onClick={() =>
                         selectedSchema && applyDraft(selectedSchema)
                       }
-                      className="min-h-10 rounded-lg px-3 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                      className={`min-h-10 rounded-lg px-3 text-xs font-medium text-slate-600 transition-colors motion-reduce:transition-none hover:bg-slate-100 ${FOCUS}`}
                     >
                       Discard changes
                     </button>
@@ -1149,10 +1221,10 @@ export function EngineView() {
                     onClick={() => void saveSchema()}
                     disabled={saving || loading || totalIssues > 0}
                     title="Save (Ctrl/Cmd + S)"
-                    className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    className={BTN_DARK}
                   >
                     {saving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                     ) : (
                       <Save className="h-4 w-4" />
                     )}
@@ -1168,7 +1240,7 @@ export function EngineView() {
               <div className="space-y-5 p-4 sm:p-5">
                 {creating && (
                   <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm leading-relaxed text-blue-900">
-                    <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                    <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     Custom document types are matched by the keywords below
                     unless a built-in type rule identifies the cover first. Keep
                     keywords distinctive; ambiguous matches remain unclassified.
@@ -1218,7 +1290,10 @@ export function EngineView() {
                   <div className="sm:col-span-2">
                     {draft.builtIn ? (
                       <p className="flex items-start gap-2 rounded-md bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
-                        <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                        <Info
+                          className="mt-0.5 h-4 w-4 shrink-0"
+                          aria-hidden="true"
+                        />
                         This built-in type uses the existing classification
                         rules and trained classifier. To add keyword-based
                         matching, create a separate custom document type.
@@ -1249,7 +1324,7 @@ export function EngineView() {
                       <h4 className="text-sm font-semibold text-slate-800">
                         Fields returned to staging
                         {draft.fields.length > 0 && (
-                          <span className="ml-1.5 font-normal text-slate-500">
+                          <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
                             {draft.fields.length}
                           </span>
                         )}
@@ -1259,7 +1334,10 @@ export function EngineView() {
                         indexing.
                       </p>
                       {totalIssues > 0 && (
-                        <p className="mt-1 text-xs text-amber-800" role="status">
+                        <p
+                          className="mt-1 text-xs text-amber-800"
+                          role="status"
+                        >
                           Expand the highlighted fields to see each issue. Save
                           stays disabled until all field issues are fixed.
                         </p>
@@ -1270,7 +1348,7 @@ export function EngineView() {
                         <button
                           type="button"
                           onClick={toggleAll}
-                          className="min-h-9 rounded-md px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                          className={`min-h-9 rounded-md px-2.5 text-xs font-medium text-slate-600 transition-colors motion-reduce:transition-none hover:bg-slate-100 ${FOCUS}`}
                         >
                           {allCollapsed ? "Expand all" : "Collapse all"}
                         </button>
@@ -1278,7 +1356,7 @@ export function EngineView() {
                       <button
                         type="button"
                         onClick={addField}
-                        className="inline-flex min-h-9 items-center gap-1 rounded-md border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                        className={BTN_SMALL}
                       >
                         <Plus className="h-3.5 w-3.5" /> Add field
                       </button>
@@ -1286,15 +1364,15 @@ export function EngineView() {
                   </div>
 
                   {draft.fields.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center">
-                      <p className="text-sm text-slate-600">
+                    <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/50 p-6 text-center">
+                      <p className="mx-auto max-w-sm text-sm text-slate-600">
                         No custom fields yet. Existing title, unit, series,
                         date, and volume fields remain available.
                       </p>
                       <button
                         type="button"
                         onClick={addField}
-                        className="mt-3 inline-flex min-h-9 items-center gap-1 rounded-md bg-orange-600 px-3 text-xs font-semibold text-white hover:bg-orange-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2"
+                        className={`mt-3 inline-flex min-h-9 items-center gap-1 rounded-md bg-orange-600 px-3 text-xs font-semibold text-white transition-colors motion-reduce:transition-none hover:bg-orange-700 ${FOCUS}`}
                       >
                         <Plus className="h-3.5 w-3.5" /> Add your first field
                       </button>
@@ -1309,7 +1387,11 @@ export function EngineView() {
                         return (
                           <li
                             key={id}
-                            className={`rounded-lg border bg-slate-50 ${issues.length ? "border-amber-300" : "border-slate-200"}`}
+                            className={`overflow-hidden rounded-lg border border-l-4 bg-slate-50 ${
+                              issues.length
+                                ? "border-amber-300 border-l-amber-500"
+                                : "border-slate-200 border-l-slate-300"
+                            }`}
                           >
                             <div className="flex flex-wrap items-center gap-2 px-3 py-2">
                               <button
@@ -1319,7 +1401,7 @@ export function EngineView() {
                                 }
                                 aria-expanded={!isCollapsed}
                                 aria-controls={bodyId}
-                                className="flex min-w-0 flex-1 items-center gap-2 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                                className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
                               >
                                 {isCollapsed ? (
                                   <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />
@@ -1353,7 +1435,8 @@ export function EngineView() {
                                   onClick={() => moveField(index, -1)}
                                   disabled={index === 0}
                                   aria-label={`Move field ${index + 1} up`}
-                                  className="rounded p-2 text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-30"
+                                  title="Move up"
+                                  className={ICON_BTN}
                                 >
                                   <ArrowUp className="h-4 w-4" />
                                 </button>
@@ -1362,7 +1445,8 @@ export function EngineView() {
                                   onClick={() => moveField(index, 1)}
                                   disabled={index === draft.fields.length - 1}
                                   aria-label={`Move field ${index + 1} down`}
-                                  className="rounded p-2 text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-30"
+                                  title="Move down"
+                                  className={ICON_BTN}
                                 >
                                   <ArrowDown className="h-4 w-4" />
                                 </button>
@@ -1370,7 +1454,8 @@ export function EngineView() {
                                   type="button"
                                   onClick={() => duplicateField(index)}
                                   aria-label={`Duplicate field ${index + 1}`}
-                                  className="rounded p-2 text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                                  title="Duplicate"
+                                  className={ICON_BTN}
                                 >
                                   <Copy className="h-4 w-4" />
                                 </button>
@@ -1378,7 +1463,8 @@ export function EngineView() {
                                   type="button"
                                   onClick={() => removeField(index)}
                                   aria-label={`Remove field ${index + 1}`}
-                                  className="rounded p-2 text-red-600 hover:bg-red-50 hover:text-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                                  title="Remove"
+                                  className="rounded-md p-2 text-red-600 transition-colors motion-reduce:transition-none hover:bg-red-50 hover:text-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                                 >
                                   <Trash2 className="h-4 w-4" />
                                 </button>
@@ -1388,7 +1474,7 @@ export function EngineView() {
                             {!isCollapsed && (
                               <div
                                 id={bodyId}
-                                className="grid gap-3 border-t border-slate-200 p-3 sm:grid-cols-2"
+                                className="grid gap-3 border-t border-slate-200 bg-white p-3 sm:grid-cols-2"
                               >
                                 <Field
                                   label="Field label"
@@ -1464,7 +1550,7 @@ export function EngineView() {
                                     ))}
                                   </select>
                                 </Field>
-                                <label className="flex min-h-10 items-center gap-2 self-end text-sm text-slate-700">
+                                <label className="flex min-h-10 cursor-pointer items-center gap-2 self-end text-sm text-slate-700">
                                   <input
                                     type="checkbox"
                                     checked={field.required}
@@ -1473,7 +1559,7 @@ export function EngineView() {
                                         required: event.target.checked,
                                       })
                                     }
-                                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-400"
+                                    className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
                                   />
                                   Required before indexing
                                 </label>
@@ -1514,13 +1600,16 @@ export function EngineView() {
                                   </div>
                                 )}
                                 {issues.length > 0 && (
-                                  <ul className="space-y-1 text-xs text-amber-800 sm:col-span-2">
+                                  <ul
+                                    className="space-y-1 rounded-md bg-amber-50 p-2.5 text-xs text-amber-900 sm:col-span-2"
+                                    role="alert"
+                                  >
                                     {issues.map((issue) => (
                                       <li
                                         key={issue}
-                                        className="flex items-center gap-1.5"
+                                        className="flex items-start gap-1.5"
                                       >
-                                        <TriangleAlert className="h-3.5 w-3.5 shrink-0" />{" "}
+                                        <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />{" "}
                                         {issue}
                                       </li>
                                     ))}
@@ -1538,14 +1627,14 @@ export function EngineView() {
             </>
           ) : (
             <div className="flex min-h-56 flex-col items-center justify-center p-6 text-center">
-              <CircleAlert className="h-7 w-7 text-slate-300" />
+              <CircleAlert className="h-7 w-7 text-slate-300" aria-hidden="true" />
               <p className="mt-2 text-sm text-slate-600">
                 Select a document type or create a new one.
               </p>
               <button
                 type="button"
                 onClick={beginNewSchema}
-                className="mt-3 inline-flex min-h-9 items-center gap-1 rounded-md border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                className={`mt-3 ${BTN_SMALL}`}
               >
                 <Plus className="h-3.5 w-3.5" /> New document type
               </button>
@@ -1555,7 +1644,7 @@ export function EngineView() {
       </div>
 
       <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-relaxed text-blue-950">
-        <Info className="mt-0.5 h-4 w-4 shrink-0" />
+        <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <span>
           <strong>Accuracy note:</strong> schemas constrain output shape and
           provide field-specific hints, but do not by themselves improve

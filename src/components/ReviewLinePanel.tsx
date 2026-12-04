@@ -65,6 +65,9 @@ const percent = (value: number, total: number): number => {
   return Math.min(100, Math.max(0, (value / total) * 100));
 };
 
+const FOCUS =
+  "focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-1";
+
 interface ReviewLinePanelProps {
   item: BatchStagedItem;
 }
@@ -107,35 +110,43 @@ export function ReviewLinePanel({ item }: ReviewLinePanelProps) {
   );
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50/60">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2">
+    <section
+      aria-label="What the engine read"
+      className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50/60"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-slate-200 bg-white px-3 py-2">
         <div className="flex items-center gap-2">
-          <ScanLine className="h-4 w-4 text-orange-600" />
-          <span className="text-xs font-semibold text-slate-900">
+          <ScanLine className="h-4 w-4 text-orange-600" aria-hidden="true" />
+          <h4 className="text-xs font-semibold text-slate-900">
             What the engine read
-          </span>
-          <span className="text-[11px] text-slate-500">
+          </h4>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
             {lines.length} line{lines.length === 1 ? "" : "s"}
           </span>
         </div>
         {engine && (
-          <span className="font-mono text-[11px] text-slate-500">
+          <span className="font-mono text-[11px] tabular-nums text-slate-500">
             {engine.name} {engine.version} · {engine.device} ·{" "}
             {(engine.ms / 1000).toFixed(1)}s
           </span>
         )}
-      </div>
+      </header>
 
       {reviewReasons.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 border-b border-slate-200 px-3 py-2">
-          {reviewReasons.map((reason) => (
-            <span
-              key={reason}
-              className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900"
-            >
-              {describeReason(reason)}
-            </span>
-          ))}
+        <div className="border-b border-amber-200 bg-amber-50/70 px-3 py-2">
+          <p className="mb-1.5 text-[11px] font-semibold text-amber-950">
+            Needs a look
+          </p>
+          <ul className="flex flex-wrap gap-1.5">
+            {reviewReasons.map((reason) => (
+              <li
+                key={reason}
+                className="inline-flex items-center rounded-full border border-amber-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-amber-900"
+              >
+                {describeReason(reason)}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -165,9 +176,9 @@ export function ReviewLinePanel({ item }: ReviewLinePanelProps) {
                       width: `${percent(x1 - x0, engine!.width)}%`,
                       height: `${percent(y1 - y0, engine!.height)}%`,
                     }}
-                    className={`absolute rounded-sm border transition-colors ${
+                    className={`absolute rounded-sm border transition-colors motion-reduce:transition-none ${
                       isActive
-                        ? "border-orange-500 bg-orange-400/30"
+                        ? "border-orange-500 bg-orange-400/35 ring-1 ring-orange-500"
                         : isEvidence
                           ? "border-orange-400/70 bg-orange-300/10"
                           : "border-slate-400/40 bg-slate-400/5"
@@ -177,8 +188,13 @@ export function ReviewLinePanel({ item }: ReviewLinePanelProps) {
                 );
               })}
           </div>
-          {!canOverlay && (
+          {canOverlay ? (
             <p className="mt-1.5 text-[11px] leading-snug text-slate-500">
+              Hover a box or a line to see where it was read. Outlined boxes
+              feed a field.
+            </p>
+          ) : (
+            <p className="mt-1.5 text-[11px] leading-snug text-slate-600">
               {rotation % 360 === 0
                 ? "Box positions were not reported for this read."
                 : `Cover was auto-rotated ${rotation}° — the text below is still what the engine read.`}
@@ -188,77 +204,105 @@ export function ReviewLinePanel({ item }: ReviewLinePanelProps) {
 
         <div className="lg:col-span-3">
           {lines.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              The engine returned no text lines for this cover.
+            <p className="rounded-lg border border-dashed border-slate-300 bg-white px-3 py-4 text-xs text-slate-600">
+              The engine returned no text lines for this cover. Fill in the
+              fields below by hand.
             </p>
           ) : (
-            <ul className="max-h-64 space-y-1 overflow-y-auto pr-1">
-              {lines.map((line) => {
-                const isActive = highlighted.has(line.id);
-                const fieldKeys = fieldsByLine.get(line.id) ?? [];
-                return (
-                  <li key={line.id}>
-                    <button
-                      type="button"
-                      onMouseEnter={() => setActiveLine(line.id)}
-                      onMouseLeave={() => setActiveLine(null)}
-                      onFocus={() => setActiveLine(line.id)}
-                      onBlur={() => setActiveLine(null)}
-                      className={`flex w-full items-start gap-2 rounded border px-2 py-1 text-left transition-colors ${
-                        isActive
-                          ? "border-orange-300 bg-orange-50"
-                          : "border-transparent hover:border-slate-200 hover:bg-white"
-                      }`}
-                    >
-                      <span className="mt-0.5 w-5 shrink-0 text-right font-mono text-[10px] text-slate-400">
-                        {line.id}
-                      </span>
-                      <span className="min-w-0 flex-1 break-words font-mono text-[11px] leading-snug text-slate-800">
-                        {line.text || "—"}
-                        {fieldKeys.length > 0 && (
-                          <span className="ml-1.5 font-sans text-[10px] font-medium text-orange-700">
-                            {fieldKeys
-                              .map((field) => FIELD_LABELS[field] ?? field)
-                              .join(", ")}
-                          </span>
-                        )}
-                      </span>
-                      <span
-                        className={`shrink-0 rounded border px-1 font-mono text-[10px] ${scoreTone(line.score)}`}
+            <>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-slate-600">
+                  Line text and read score
+                </span>
+                <span className="flex items-center gap-2 text-[10px] text-slate-500">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    85+
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-amber-500" />
+                    60–84
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-red-500" />
+                    under 60
+                  </span>
+                </span>
+              </div>
+              <ul className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1">
+                {lines.map((line) => {
+                  const isActive = highlighted.has(line.id);
+                  const fieldKeys = fieldsByLine.get(line.id) ?? [];
+                  return (
+                    <li key={line.id}>
+                      <button
+                        type="button"
+                        onMouseEnter={() => setActiveLine(line.id)}
+                        onMouseLeave={() => setActiveLine(null)}
+                        onFocus={() => setActiveLine(line.id)}
+                        onBlur={() => setActiveLine(null)}
+                        className={`flex w-full items-start gap-2 rounded-md border px-2 py-1.5 text-left transition-colors motion-reduce:transition-none ${FOCUS} ${
+                          isActive
+                            ? "border-orange-300 bg-orange-50"
+                            : "border-transparent hover:border-slate-200 hover:bg-slate-50"
+                        }`}
                       >
-                        {(line.score * 100).toFixed(0)}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                        <span className="mt-0.5 w-5 shrink-0 text-right font-mono text-[10px] tabular-nums text-slate-400">
+                          {line.id}
+                        </span>
+                        <span className="min-w-0 flex-1 break-words font-mono text-[11px] leading-snug text-slate-800">
+                          {line.text || "—"}
+                          {fieldKeys.length > 0 && (
+                            <span className="ml-1.5 inline-block rounded bg-orange-100 px-1.5 py-px font-sans text-[10px] font-medium text-orange-800">
+                              {fieldKeys
+                                .map((field) => FIELD_LABELS[field] ?? field)
+                                .join(", ")}
+                            </span>
+                          )}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded border px-1 font-mono text-[10px] tabular-nums ${scoreTone(line.score)}`}
+                          aria-label={`Score ${(line.score * 100).toFixed(0)} out of 100`}
+                        >
+                          {(line.score * 100).toFixed(0)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
 
           {Object.keys(evidence).length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {Object.entries(evidence).map(([field, entry]) => (
-                <button
-                  key={field}
-                  type="button"
-                  onMouseEnter={() => setActiveField(field)}
-                  onMouseLeave={() => setActiveField(null)}
-                  onFocus={() => setActiveField(field)}
-                  onBlur={() => setActiveField(null)}
-                  className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                    activeField === field
-                      ? "border-orange-300 bg-orange-100 text-orange-900"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-orange-200 hover:text-orange-800"
-                  }`}
-                  title={`rule: ${entry?.rule ?? "unknown"}`}
-                >
-                  {FIELD_LABELS[field] ?? field}
-                </button>
-              ))}
+            <div className="mt-3">
+              <p className="mb-1.5 text-[11px] font-medium text-slate-600">
+                Fields the engine filled in — hover to see their source lines
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(evidence).map(([field, entry]) => (
+                  <button
+                    key={field}
+                    type="button"
+                    onMouseEnter={() => setActiveField(field)}
+                    onMouseLeave={() => setActiveField(null)}
+                    onFocus={() => setActiveField(field)}
+                    onBlur={() => setActiveField(null)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors motion-reduce:transition-none ${FOCUS} ${
+                      activeField === field
+                        ? "border-orange-300 bg-orange-100 text-orange-900"
+                        : "border-slate-300 bg-white text-slate-700 hover:border-orange-300 hover:text-orange-800"
+                    }`}
+                    title={`rule: ${entry?.rule ?? "unknown"}`}
+                  >
+                    {FIELD_LABELS[field] ?? field}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

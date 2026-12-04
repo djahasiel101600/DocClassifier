@@ -62,6 +62,44 @@ const CAPTURE_COOLDOWN_MS = 1300;
 const MANUAL_SNAP_MIN_GAP_MS = 500;
 
 /* ------------------------------------------------------------------ */
+/* Shared interaction tokens: one focus ring, one set of controls.     */
+/* ------------------------------------------------------------------ */
+const FOCUS =
+  "focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2";
+const BTN = `inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+const BTN_PRIMARY = `${BTN} bg-orange-600 text-white hover:bg-orange-700`;
+const BTN_DARK = `${BTN} bg-slate-900 text-white hover:bg-slate-800`;
+const BTN_OUTLINE = `${BTN} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
+const FIELD =
+  "w-full min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-200";
+const LABEL = "mb-1 block text-xs font-medium text-slate-700";
+const CARD = "rounded-xl border border-slate-200 bg-white";
+
+/** Small status chip used in the commit summary and queue rows. */
+function Pill({
+  tone,
+  children,
+}: {
+  tone: "emerald" | "amber" | "red" | "orange" | "slate";
+  children: React.ReactNode;
+}) {
+  const tones: Record<string, string> = {
+    emerald: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    amber: "bg-amber-50 text-amber-900 border-amber-200",
+    red: "bg-red-50 text-red-800 border-red-200",
+    orange: "bg-orange-50 text-orange-900 border-orange-200",
+    slate: "bg-slate-100 text-slate-700 border-slate-200",
+  };
+  return (
+    <span
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums ${tones[tone]}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* QR decode helpers (self-contained, so imageUtils does not change)   */
 /* ------------------------------------------------------------------ */
 
@@ -1371,16 +1409,84 @@ export function BatchScannerView({
     }
   })();
 
+  // Presentation only: a colour for the phase so the operator can read the
+  // state of the shutter at a glance, from across a desk.
+  const phaseDot = (() => {
+    if (scanNotice) return "bg-amber-400";
+    switch (shutterPhase) {
+      case "waiting_swap":
+        return "bg-emerald-400";
+      case "motion_detected":
+        return "bg-amber-400";
+      case "settling":
+        return "bg-amber-400 animate-pulse motion-reduce:animate-none";
+      case "awaiting_qr":
+        return "bg-orange-400 animate-pulse motion-reduce:animate-none";
+      case "captured":
+        return "bg-emerald-400";
+      default:
+        return "bg-slate-400";
+    }
+  })();
+
+  // Presentation only: tells the operator why the commit buttons are disabled.
+  const commitHint = (() => {
+    if (pendingQrTempId !== null)
+      return "Scan or skip the pending QR sticker to enable commit.";
+    if (queue.length === 0) return "Stage at least one cover to commit.";
+    if (readyItems.length === 0)
+      return "Nothing is ready yet — covers become ready when OCR finishes.";
+    if (checkingDuplicates) return "Checking for duplicates…";
+    return "";
+  })();
+
   if (!queueHydrated) {
     return (
       <div
-        className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600"
+        className={`${CARD} flex items-center gap-2 p-6 text-sm text-slate-600`}
         role="status"
       >
+        <Loader2 className="h-4 w-4 animate-spin text-orange-600 motion-reduce:animate-none" />
         Restoring staged covers...
       </div>
     );
   }
+
+  const filterTabs: Array<{
+    id: QueueFilterTab;
+    short: string;
+    long: string;
+    count: number;
+    active: string;
+  }> = [
+    {
+      id: "all",
+      short: "All",
+      long: "All Staged",
+      count: queue.length,
+      active: "bg-white text-slate-900 shadow-2xs",
+    },
+    {
+      id: "exceptions",
+      short: "Exceptions",
+      long: "Exceptions Only",
+      count: exceptionItems.length,
+      active: "bg-white text-red-700 shadow-2xs",
+    },
+    {
+      id: "ready",
+      short: "Ready",
+      long: "High-Confidence",
+      count: highConfidenceReady.length,
+      active: "bg-white text-emerald-700 shadow-2xs",
+    },
+  ];
+
+  const commitDisabledBase =
+    readyItems.length === 0 ||
+    committing ||
+    checkingDuplicates ||
+    pendingQrTempId !== null;
 
   return (
     <div className="space-y-5 pb-[calc(1rem+env(safe-area-inset-bottom))]">
@@ -1392,31 +1498,38 @@ export function BatchScannerView({
           {queueStorageError}
         </div>
       ) : (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-xs text-slate-500">
           Staged covers are saved in this browser and restored after reload.
         </p>
       )}
 
       {/* Mode Switcher Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="space-y-0.5">
-          <div className="text-sm font-semibold text-slate-900">
+      <div
+        className={`${CARD} flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4`}
+      >
+        <div className="min-w-0 space-y-0.5 sm:max-w-md">
+          <h2 className="text-sm font-semibold text-slate-900">
             {intakeMode === "handsfree"
               ? "Continuous Hands-Free Intake Mode"
               : "Standard Batch Cover Upload & Capture"}
-          </div>
-          <p className="text-xs text-slate-500 leading-relaxed">
+          </h2>
+          <p className="text-xs leading-relaxed text-slate-600">
             {intakeMode === "handsfree"
               ? "Auto-capture the full cover first, then bring its QR sticker close to the camera for automatic linking."
               : "Drop bulk cover images or snap manually from a camera to index binders in parallel."}
           </p>
         </div>
 
-        <div className="grid w-full grid-cols-2 gap-1 p-1 bg-slate-100 border border-slate-200 rounded-lg sm:flex sm:w-auto">
+        <div
+          role="group"
+          aria-label="Intake mode"
+          className="grid w-full grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 sm:flex sm:w-auto"
+        >
           <button
             type="button"
+            aria-pressed={intakeMode === "handsfree"}
             onClick={() => setIntakeMode("handsfree")}
-            className={`min-h-11 px-2 sm:px-3 text-xs font-medium rounded transition-colors text-center ${
+            className={`min-h-11 rounded-md px-2 text-center text-xs font-medium transition-colors motion-reduce:transition-none sm:px-3 ${FOCUS} ${
               intakeMode === "handsfree"
                 ? "bg-white text-slate-900 shadow-2xs"
                 : "text-slate-600 hover:text-slate-900"
@@ -1427,6 +1540,7 @@ export function BatchScannerView({
           </button>
           <button
             type="button"
+            aria-pressed={intakeMode === "standard"}
             onClick={() => {
               if (pendingQrTempIdRef.current) {
                 skipPendingQr(
@@ -1435,7 +1549,7 @@ export function BatchScannerView({
               }
               setIntakeMode("standard");
             }}
-            className={`min-h-11 px-2 sm:px-3 text-xs font-medium rounded transition-colors text-center ${
+            className={`min-h-11 rounded-md px-2 text-center text-xs font-medium transition-colors motion-reduce:transition-none sm:px-3 ${FOCUS} ${
               intakeMode === "standard"
                 ? "bg-white text-slate-900 shadow-2xs"
                 : "text-slate-600 hover:text-slate-900"
@@ -1451,18 +1565,31 @@ export function BatchScannerView({
             type="button"
             onClick={() => void preloadOcrModel()}
             disabled={warmupState === "loading"}
-            className="min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:text-slate-400"
+            className={`${BTN_OUTLINE} disabled:cursor-wait`}
           >
-            {warmupState === "loading"
-              ? "Preloading OCR model..."
-              : warmupState === "ready"
-                ? "OCR model ready"
-                : warmupState === "error"
-                  ? "Retry model preload"
-                  : "Preload OCR model"}
+            {warmupState === "loading" ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                Preloading OCR model...
+              </>
+            ) : warmupState === "ready" ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                OCR model ready
+              </>
+            ) : warmupState === "error" ? (
+              <>
+                <RefreshCw className="h-3.5 w-3.5 text-red-600" />
+                Retry model preload
+              </>
+            ) : (
+              "Preload OCR model"
+            )}
           </button>
           <p
-            className="text-[11px] leading-snug text-slate-500 sm:max-w-56"
+            className={`text-xs leading-snug sm:max-w-56 ${
+              warmupState === "error" ? "text-red-700" : "text-slate-500"
+            }`}
             aria-live="polite"
           >
             {warmupMessage ||
@@ -1475,31 +1602,34 @@ export function BatchScannerView({
 
       {intakeMode === "handsfree" ? (
         /* Hands-Free Continuous Desk Station */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4">
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
+          <div
+            className={`${CARD} flex flex-col justify-between gap-3 p-3 sm:gap-4 sm:p-5 lg:col-span-7`}
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <div className="flex items-center gap-2">
-                <Camera className="w-4 h-4 text-orange-600" />
-                <span className="text-sm font-semibold text-slate-900">
+                <Camera className="h-4 w-4 text-orange-600" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-slate-900">
                   Overhead Auto-Shutter Camera
-                </span>
+                </h3>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center w-full sm:w-auto">
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                 <button
                   type="button"
                   onClick={() => setAudioEnabled((v) => !v)}
-                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 px-2.5 text-xs font-medium rounded-lg border ${
+                  aria-pressed={audioEnabled}
+                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors motion-reduce:transition-none ${FOCUS} ${
                     audioEnabled
-                      ? "border-slate-200 bg-white text-slate-800"
-                      : "border-slate-200 bg-slate-50 text-slate-400"
+                      ? "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                      : "border-slate-200 bg-slate-50 text-slate-500"
                   }`}
                   title="Toggle audio confirmation chimes"
                 >
                   {audioEnabled ? (
-                    <Volume2 className="w-3.5 h-3.5 text-orange-600" />
+                    <Volume2 className="h-3.5 w-3.5 text-orange-600" />
                   ) : (
-                    <VolumeX className="w-3.5 h-3.5" />
+                    <VolumeX className="h-3.5 w-3.5" />
                   )}
                   <span>Audio {audioEnabled ? "On" : "Muted"}</span>
                 </button>
@@ -1507,7 +1637,8 @@ export function BatchScannerView({
                 <select
                   value={settleMs}
                   onChange={(e) => setSettleMs(Number(e.target.value))}
-                  className="min-h-11 w-full px-2.5 text-xs border border-slate-200 rounded-lg bg-white"
+                  aria-label="Stillness duration before auto-snap"
+                  className={`min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs ${FOCUS}`}
                   title="Stillness duration before auto-snap"
                 >
                   <option value={500}>Fast (0.5s still)</option>
@@ -1519,25 +1650,25 @@ export function BatchScannerView({
                   <button
                     type="button"
                     onClick={stopCamera}
-                    className="col-span-2 sm:col-span-1 inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    className={`${BTN_OUTLINE} col-span-2 sm:col-span-1`}
                   >
-                    <VideoOff className="w-3.5 h-3.5" />
+                    <VideoOff className="h-3.5 w-3.5" />
                     Stop
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={startCamera}
-                    className="col-span-2 sm:col-span-1 inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg bg-orange-600 text-white hover:bg-orange-700"
+                    className={`${BTN_PRIMARY} col-span-2 sm:col-span-1`}
                   >
-                    <Video className="w-3.5 h-3.5" />
+                    <Video className="h-3.5 w-3.5" />
                     Start Auto-Shutter
                   </button>
                 )}
               </div>
             </div>
 
-            <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 transition-colors motion-reduce:transition-none hover:bg-slate-100/70">
               <input
                 type="checkbox"
                 checked={requireQrAfterCover}
@@ -1550,7 +1681,7 @@ export function BatchScannerView({
                 <span className="block text-xs font-semibold text-slate-900">
                   Require a QR scan after each cover
                 </span>
-                <span className="block text-[11px] leading-relaxed text-slate-600">
+                <span className="block text-xs leading-relaxed text-slate-600">
                   The full cover is captured first. Then bring its binder
                   sticker close to the camera; it is scanned and linked
                   automatically. Turn this off to continue without a sticker.
@@ -1559,12 +1690,16 @@ export function BatchScannerView({
             </label>
 
             {cameraError && (
-              <div className="p-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded">
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 {cameraError}
               </div>
             )}
 
-            <div className="relative bg-slate-950 rounded-lg overflow-hidden aspect-[4/3] sm:aspect-video max-h-none sm:max-h-64 flex items-center justify-center">
+            <div className="relative flex aspect-[4/3] max-h-none items-center justify-center overflow-hidden rounded-lg bg-slate-950 sm:aspect-video sm:max-h-64">
               {cameraActive ? (
                 <>
                   <video
@@ -1572,25 +1707,33 @@ export function BatchScannerView({
                     autoPlay
                     playsInline
                     muted
-                    className="w-full h-full object-cover"
+                    className="h-full w-full object-cover"
                   />
-                  <div className="absolute inset-3 border border-dashed border-white/40 rounded pointer-events-none" />
-                  <div className="absolute bottom-2 left-2 right-2 sm:bottom-2.5 sm:left-3 sm:right-3 px-2.5 py-2 sm:px-3 sm:py-1.5 rounded bg-slate-950/80 text-white text-[11px] sm:text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-0.5">
-                    <span className="font-medium" aria-live="polite">
+                  <div className="pointer-events-none absolute inset-3 rounded border border-dashed border-white/40" />
+                  <div className="absolute bottom-2 left-2 right-2 flex flex-col items-start justify-between gap-0.5 rounded bg-slate-950/85 px-2.5 py-2 text-[11px] text-white sm:bottom-2.5 sm:left-3 sm:right-3 sm:flex-row sm:items-center sm:px-3 sm:py-1.5 sm:text-xs">
+                    <span
+                      className="flex items-center gap-2 font-medium"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${phaseDot}`}
+                        aria-hidden="true"
+                      />
                       {phaseBanner}
                     </span>
-                    <span className="hidden sm:inline font-mono text-[11px] text-slate-300">
+                    <span className="hidden font-mono text-[11px] text-slate-300 sm:inline">
                       Spacebar = capture / scan
                     </span>
                   </div>
                 </>
               ) : (
-                <div className="text-center px-6 space-y-2">
-                  <Camera className="w-8 h-8 text-slate-500 mx-auto" />
-                  <div className="text-xs text-slate-300">
+                <div className="space-y-2 px-6 text-center">
+                  <Camera className="mx-auto h-8 w-8 text-slate-500" aria-hidden="true" />
+                  <div className="text-xs text-slate-200">
                     Point webcam or document camera at your desk scan mat
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-xs text-slate-400">
                     Place the full cover under the camera. After capture, bring
                     its QR sticker close for automatic scanning.
                   </div>
@@ -1598,15 +1741,15 @@ export function BatchScannerView({
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
-              <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
                 {cameraActive && (
                   <button
                     type="button"
                     onClick={handleCaptureCameraFrame}
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                    className={BTN_DARK}
                   >
-                    <Camera className="w-3.5 h-3.5" />
+                    <Camera className="h-3.5 w-3.5" />
                     {pendingQrTempId ? "Scan QR Now (Space)" : "Capture Cover (Space)"}
                   </button>
                 )}
@@ -1618,7 +1761,7 @@ export function BatchScannerView({
                         "QR follow-up skipped; the cover remains an exception.",
                       )
                     }
-                    className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    className={BTN_OUTLINE}
                   >
                     Skip QR
                   </button>
@@ -1626,46 +1769,48 @@ export function BatchScannerView({
                 <button
                   type="button"
                   onClick={handleTestSampleStickeredCover}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  className={BTN_OUTLINE}
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-orange-600" />
+                  <Sparkles className="h-3.5 w-3.5 text-orange-600" />
                   Simulate Stickered Binder
                 </button>
                 <button
                   type="button"
                   onClick={handleTestSampleShelfCard}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  className={BTN_OUTLINE}
                 >
-                  <QrCode className="w-3.5 h-3.5 text-slate-700" />
+                  <QrCode className="h-3.5 w-3.5 text-slate-700" />
                   Simulate Shelf-Switch Card
                 </button>
               </div>
-              <span className="font-mono tabular-nums text-xs text-slate-500">
+              <span className="font-mono text-xs tabular-nums text-slate-600">
                 Session snaps: {sessionScanCount}
               </span>
             </div>
           </div>
 
           {/* Active Shelf Target & Desk Instructions */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+          <div
+            className={`${CARD} flex flex-col justify-between gap-4 p-4 sm:p-5 lg:col-span-5`}
+          >
             <div className="space-y-4">
               <div className="space-y-1">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                  <MapPin className="w-4 h-4 text-orange-600" />
-                  <span>Active Destination Shelf</span>
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                  <MapPin className="h-4 w-4 text-orange-600" aria-hidden="true" />
+                  <h3>Active Destination Shelf</h3>
                 </div>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs leading-relaxed text-slate-600">
                   Every snapped binder goes here automatically. Flash a
                   laminated Shelf-Switch QR card under the lens to change
                   shelves without touching the mouse.
                 </p>
               </div>
 
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md space-y-2">
-                <div className="text-[11px] font-medium text-slate-500">
+              <div className="space-y-1.5 rounded-lg border border-orange-200 bg-orange-50/60 p-3.5">
+                <div className="text-xs font-medium text-orange-900">
                   Currently Assigning To
                 </div>
-                <div className="text-base font-display font-bold text-slate-900">
+                <div className="font-display text-lg font-bold text-slate-900">
                   {activeLocationObj
                     ? `${activeLocationObj.cabinet} · ${activeLocationObj.shelf}`
                     : "Unassigned"}
@@ -1678,32 +1823,35 @@ export function BatchScannerView({
               </div>
 
               {shelfSwitchBanner && (
-                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-800 flex items-center gap-2">
-                  <Check className="w-4 h-4 shrink-0" />
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-800"
+                >
+                  <Check className="h-4 w-4 shrink-0" />
                   <span>{shelfSwitchBanner}</span>
                 </div>
               )}
             </div>
 
-            <div className="pt-3 border-t border-slate-100 space-y-2 text-xs text-slate-600">
+            <div className="space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
               <div className="font-semibold text-slate-800">
                 Audio Cues Guide
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <span>Success Chime (2-note)</span>
-                <span className="text-emerald-700 font-medium">
+                <span className="text-right font-medium text-emerald-700">
                   QR linked to cover
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <span>Shelf Chime (3-note)</span>
-                <span className="text-blue-700 font-medium">
+                <span className="text-right font-medium text-blue-700">
                   Target shelf switched
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3">
                 <span>Warning Buzz (low)</span>
-                <span className="text-red-700 font-medium">
+                <span className="text-right font-medium text-red-700">
                   QR unread / duplicate
                 </span>
               </div>
@@ -1712,7 +1860,7 @@ export function BatchScannerView({
         </div>
       ) : (
         /* Standard Bulk Upload & Manual Camera Split */
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -1723,17 +1871,21 @@ export function BatchScannerView({
                 enqueueImages(e.dataTransfer.files);
               }
             }}
-            className="bg-white border border-dashed border-slate-300 rounded-xl p-4 sm:p-6 flex flex-col justify-between gap-4"
+            className="flex flex-col justify-between gap-4 rounded-xl border-2 border-dashed border-slate-300 bg-white p-4 transition-colors motion-reduce:transition-none hover:border-orange-300 hover:bg-orange-50/20 sm:p-6"
           >
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <FileUp className="w-4 h-4 text-orange-600" />
-                <span>Bulk Cover-Page Upload</span>
+                <FileUp className="h-4 w-4 text-orange-600" aria-hidden="true" />
+                <h3>Bulk Cover-Page Upload</h3>
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p className="text-xs leading-relaxed text-slate-600">
                 Drop dozens of photographed or flatbed-scanned binder covers at
                 once. Any pre-applied QR sticker is bound automatically
                 alongside Cover OCR.
+              </p>
+              <p className="text-xs text-slate-500">
+                Drag images anywhere in this panel, or choose files. JPEG, PNG
+                and WebP are accepted.
               </p>
             </div>
 
@@ -1754,30 +1906,30 @@ export function BatchScannerView({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3.5 text-xs font-medium rounded-lg bg-orange-600 text-white hover:bg-orange-700"
+                className={BTN_PRIMARY}
               >
-                <FileUp className="w-3.5 h-3.5" />
+                <FileUp className="h-3.5 w-3.5" />
                 Select Cover Images
               </button>
               <button
                 type="button"
                 onClick={handleLoadSampleCovers}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                className={BTN_OUTLINE}
               >
-                <Sparkles className="w-3.5 h-3.5 text-orange-600" />
+                <Sparkles className="h-3.5 w-3.5 text-orange-600" />
                 Test with 3 Sample Covers
               </button>
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-4">
-            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div className={`${CARD} flex flex-col justify-between gap-4 p-4 sm:p-5`}>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <Camera className="w-4 h-4 text-slate-700" />
-                  <span>Manual Camera Snap</span>
+                  <Camera className="h-4 w-4 text-slate-700" aria-hidden="true" />
+                  <h3>Manual Camera Snap</h3>
                 </div>
-                <p className="text-xs text-slate-600">
+                <p className="text-xs leading-relaxed text-slate-600">
                   Capture the full cover, then bring its QR sticker close for
                   automatic scanning and linking.
                 </p>
@@ -1786,30 +1938,34 @@ export function BatchScannerView({
                 <button
                   type="button"
                   onClick={stopCamera}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+                  className={`${BTN_OUTLINE} shrink-0`}
                 >
-                  <VideoOff className="w-3.5 h-3.5" />
+                  <VideoOff className="h-3.5 w-3.5" />
                   Stop Camera
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={startCamera}
-                  className="inline-flex min-h-11 items-center justify-center gap-1.5 px-3 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800"
+                  className={`${BTN_DARK} shrink-0`}
                 >
-                  <Video className="w-3.5 h-3.5" />
+                  <Video className="h-3.5 w-3.5" />
                   Enable Camera
                 </button>
               )}
             </div>
 
             {cameraError && (
-              <div className="p-2.5 text-xs text-red-700 bg-red-50 border border-red-200 rounded">
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 {cameraError}
               </div>
             )}
 
-            <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 transition-colors motion-reduce:transition-none hover:bg-slate-100/70">
               <input
                 type="checkbox"
                 checked={requireQrAfterCover}
@@ -1822,7 +1978,7 @@ export function BatchScannerView({
                 <span className="block text-xs font-semibold text-slate-900">
                   Require a QR scan after each cover
                 </span>
-                <span className="block text-[11px] leading-relaxed text-slate-600">
+                <span className="block text-xs leading-relaxed text-slate-600">
                   The cover is captured first. Bring its sticker close for
                   automatic scanning; turn this off to continue without a
                   sticker.
@@ -1832,26 +1988,30 @@ export function BatchScannerView({
 
             {cameraActive ? (
               <div className="space-y-2.5">
-                <div className="relative bg-slate-950 rounded-lg overflow-hidden aspect-[4/3] sm:aspect-video max-h-none sm:max-h-52 flex items-center justify-center">
+                <div className="relative flex aspect-[4/3] max-h-none items-center justify-center overflow-hidden rounded-lg bg-slate-950 sm:aspect-video sm:max-h-52">
                   <video
                     ref={videoRef}
                     autoPlay
                     playsInline
                     muted
-                    className="w-full h-full object-cover"
+                    className="h-full w-full object-cover"
                   />
                 </div>
                 {scanNotice && (
-                  <div className="text-xs text-amber-800" aria-live="polite">
+                  <div
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                    role="status"
+                    aria-live="polite"
+                  >
                     {scanNotice}
                   </div>
                 )}
                 <button
                   type="button"
                   onClick={handleCaptureCameraFrame}
-                  className="w-full min-h-12 inline-flex items-center justify-center gap-2 px-4 text-sm font-semibold rounded-lg bg-orange-600 text-white hover:bg-orange-700"
+                  className={`${BTN_PRIMARY} min-h-12 w-full gap-2 text-sm`}
                 >
-                  <Camera className="w-4 h-4" />
+                  <Camera className="h-4 w-4" />
                   {pendingQrTempId ? "Scan QR Now" : "Capture Cover Photo"}
                 </button>
                 {pendingQrTempId && (
@@ -1862,14 +2022,14 @@ export function BatchScannerView({
                         "QR follow-up skipped; the cover remains an exception.",
                       )
                     }
-                    className="w-full min-h-11 inline-flex items-center justify-center gap-2 px-4 text-sm font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    className={`${BTN_OUTLINE} w-full text-sm`}
                   >
                     Skip QR
                   </button>
                 )}
               </div>
             ) : (
-              <div className="h-24 bg-slate-50 border border-slate-200 rounded flex items-center justify-center text-xs text-slate-500">
+              <div className="flex h-24 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-4 text-center text-xs text-slate-600">
                 Camera idle — click Enable Camera to snap covers manually
               </div>
             )}
@@ -1878,21 +2038,22 @@ export function BatchScannerView({
       )}
 
       {/* Batch Defaults & Commit Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 flex flex-col gap-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className={`${CARD} flex flex-col gap-4 p-3 sm:p-4`}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="min-w-0">
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+            <label htmlFor="batch-target-location" className={LABEL}>
               Batch Target Cabinet & Shelf
             </label>
             <div className="flex items-stretch gap-2">
               <select
+                id="batch-target-location"
                 value={defaultLocationId}
                 onChange={(e) =>
                   setDefaultLocation(
                     e.target.value ? Number(e.target.value) : "",
                   )
                 }
-                className="min-h-11 min-w-0 flex-1 px-2.5 text-sm border border-slate-300 rounded-lg bg-white"
+                className={`${FIELD} min-w-0 flex-1 px-2.5`}
               >
                 <option value="">Unassigned</option>
                 {locations.map((loc) => (
@@ -1905,7 +2066,7 @@ export function BatchScannerView({
                 type="button"
                 disabled={queue.length === 0 || defaultLocationId === ""}
                 onClick={applyDefaultShelfToAll}
-                className="min-h-11 shrink-0 px-3 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                className={`${BTN_OUTLINE} shrink-0 bg-slate-50`}
               >
                 Apply to All Staged
               </button>
@@ -1913,59 +2074,60 @@ export function BatchScannerView({
           </div>
 
           <div className="min-w-0">
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+            <label htmlFor="batch-operator" className={LABEL}>
               Intake Operator
             </label>
             <input
+              id="batch-operator"
               type="text"
               value={operatorName}
               onChange={(e) => setOperatorName(e.target.value)}
-              className="min-h-11 w-full px-3 text-sm border border-slate-300 rounded-lg"
+              className={FIELD}
             />
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
-          <div className="text-xs text-slate-600 tabular-nums leading-relaxed">
-            <span className="font-semibold text-emerald-700">
-              {readyItems.length} ready
-            </span>
-            {processingCount > 0 && (
-              <span className="ml-2 text-amber-700">
-                · {processingCount} processing
-              </span>
-            )}
-            {queuedCount > 0 && (
-              <span className="ml-2 text-slate-600">
-                · {queuedCount} waiting
-              </span>
-            )}
-            {blockedStickerDupCount > 0 && (
-              <span className="ml-2 text-red-700 font-medium">
-                · {blockedStickerDupCount} blocked (duplicate sticker)
-              </span>
-            )}
-            {unacknowledgedDupItems.length > 0 && (
-              <span className="ml-2 text-red-700 font-medium">
-                · {unacknowledgedDupItems.length} potential duplicate
-                {unacknowledgedDupItems.length === 1 ? "" : "s"}
-              </span>
-            )}
-            {exceptionItems.length > 0 && (
-              <span className="ml-2 text-red-700">
-                · {exceptionItems.length} exceptions
-              </span>
-            )}
-            {pendingQrTempId && (
-              <span className="ml-2 text-orange-700 font-medium">
-                · waiting for close-up QR scan
-              </span>
-            )}
-            {errorCount > 0 && (
-              <span className="ml-2 text-red-700">· {errorCount} failed</span>
-            )}
-          </div>
+        {/* Queue health at a glance */}
+        <div
+          className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3"
+          role="status"
+          aria-live="polite"
+        >
+          <Pill tone="emerald">
+            <Check className="h-3 w-3" />
+            {readyItems.length} ready
+          </Pill>
+          {processingCount > 0 && (
+            <Pill tone="amber">
+              <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+              {processingCount} processing
+            </Pill>
+          )}
+          {queuedCount > 0 && <Pill tone="slate">{queuedCount} waiting</Pill>}
+          {blockedStickerDupCount > 0 && (
+            <Pill tone="red">
+              {blockedStickerDupCount} blocked (duplicate sticker)
+            </Pill>
+          )}
+          {unacknowledgedDupItems.length > 0 && (
+            <Pill tone="red">
+              {unacknowledgedDupItems.length} potential duplicate
+              {unacknowledgedDupItems.length === 1 ? "" : "s"}
+            </Pill>
+          )}
+          {exceptionItems.length > 0 && (
+            <Pill tone="red">{exceptionItems.length} exceptions</Pill>
+          )}
+          {pendingQrTempId && (
+            <Pill tone="orange">
+              <QrCode className="h-3 w-3" />
+              waiting for close-up QR scan
+            </Pill>
+          )}
+          {errorCount > 0 && <Pill tone="red">{errorCount} failed</Pill>}
+        </div>
 
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <button
             type="button"
             disabled={
@@ -1974,12 +2136,12 @@ export function BatchScannerView({
               pendingQrTempId !== null
             }
             onClick={() => runPreCommitDuplicateCheck(readyItems)}
-            className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className={`${BTN_OUTLINE} w-full sm:w-auto`}
           >
             {checkingDuplicates ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
             ) : (
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
             )}
             <span>
               {checkingDuplicates ? "Checking..." : "Check Duplicates"}
@@ -1988,16 +2150,15 @@ export function BatchScannerView({
 
           <button
             type="button"
-            disabled={
-              readyItems.length === 0 ||
-              committing ||
-              checkingDuplicates ||
-              pendingQrTempId !== null
-            }
+            disabled={commitDisabledBase}
             onClick={() => handleCommitBatch(false)}
-            className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+            className={`${BTN_DARK} w-full sm:w-auto`}
           >
-            <Check className="w-3.5 h-3.5" />
+            {committing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Check className="h-3.5 w-3.5" />
+            )}
             {committing
               ? "Saving..."
               : `Commit ${readyItems.length} to Registry`}
@@ -2005,35 +2166,42 @@ export function BatchScannerView({
 
           <button
             type="button"
-            disabled={
-              readyItems.length === 0 ||
-              committing ||
-              checkingDuplicates ||
-              pendingQrTempId !== null
-            }
+            disabled={commitDisabledBase}
             onClick={() => handleCommitBatch(true)}
-            className="w-full sm:w-auto min-h-11 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50"
+            className={`${BTN_PRIMARY} w-full sm:w-auto`}
           >
-            <Printer className="w-3.5 h-3.5" />
+            <Printer className="h-3.5 w-3.5" />
             Commit & Print QR Labels
           </button>
         </div>
+        {commitHint && (
+          <p className="-mt-2 text-xs text-slate-500" aria-live="polite">
+            {commitHint}
+          </p>
+        )}
       </div>
 
       {/* Pre-Commit Duplicate Confirmation Gate */}
       {pendingCommitPrompt && unacknowledgedDupItems.length > 0 && (
-        <div className="bg-amber-50 border border-amber-300 rounded-md p-4 space-y-3">
+        <div
+          role="alertdialog"
+          aria-labelledby="dup-gate-title"
+          className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
+        >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-0.5">
-              <div className="flex items-center gap-2 text-sm font-semibold text-amber-950">
-                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              <div
+                id="dup-gate-title"
+                className="flex items-center gap-2 text-sm font-semibold text-amber-950"
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
                 <span>
                   Pre-Commit Check Flagged {unacknowledgedDupItems.length}{" "}
                   Potential Duplicate
                   {unacknowledgedDupItems.length === 1 ? "" : "s"}
                 </span>
               </div>
-              <p className="text-xs text-amber-900">
+              <p className="text-xs leading-relaxed text-amber-900">
                 Review each flagged item below before finalizing. Remove
                 duplicates, mark them as intentional, or skip them and commit
                 clean items only.
@@ -2042,19 +2210,19 @@ export function BatchScannerView({
             <button
               type="button"
               onClick={() => setPendingCommitPrompt(null)}
-              className="text-xs font-medium text-amber-900 hover:underline"
+              className={`min-h-11 rounded-lg px-3 text-xs font-medium text-amber-950 hover:bg-amber-100 ${FOCUS}`}
             >
               Cancel
             </button>
           </div>
 
-          <div className="bg-white border border-amber-200 rounded divide-y divide-amber-100">
+          <div className="divide-y divide-amber-100 rounded-lg border border-amber-200 bg-white">
             {unacknowledgedDupItems.map((item) => {
               const firstMatch = item.duplicateMatches?.[0];
               return (
                 <div
                   key={item.tempId}
-                  className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="font-semibold text-slate-900">
@@ -2062,7 +2230,7 @@ export function BatchScannerView({
                       {item.dateCoverage ? ` · ${item.dateCoverage}` : ""}
                     </div>
                     {firstMatch && (
-                      <div className="text-amber-800">
+                      <div className="text-amber-900">
                         Matches{" "}
                         {firstMatch.binderCode ? (
                           <span className="font-mono font-semibold">
@@ -2079,11 +2247,11 @@ export function BatchScannerView({
                       </div>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
                       onClick={() => removeItem(item.tempId)}
-                      className="px-2.5 py-1 text-xs font-medium rounded border border-red-200 text-red-700 hover:bg-red-50"
+                      className={`min-h-10 rounded-md border border-red-200 px-3 text-xs font-medium text-red-700 hover:bg-red-50 ${FOCUS}`}
                     >
                       Remove
                     </button>
@@ -2092,7 +2260,7 @@ export function BatchScannerView({
                       onClick={() =>
                         updateItem(item.tempId, { duplicateAcknowledged: true })
                       }
-                      className="px-2.5 py-1 text-xs font-medium rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                      className={`min-h-10 rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 ${FOCUS}`}
                     >
                       Keep Anyway
                     </button>
@@ -2116,7 +2284,7 @@ export function BatchScannerView({
                     pendingCommitPrompt.openLabelsAfter,
                   );
                 }}
-                className="px-3.5 py-1.5 text-xs font-medium rounded bg-white border border-slate-300 text-slate-800 hover:bg-slate-50"
+                className={BTN_OUTLINE}
               >
                 Commit {readyItems.length - unacknowledgedDupItems.length}{" "}
                 Non-Duplicates Only
@@ -2128,7 +2296,7 @@ export function BatchScannerView({
               onClick={() =>
                 handleCommitBatch(pendingCommitPrompt.openLabelsAfter, true)
               }
-              className="px-3.5 py-1.5 text-xs font-medium rounded bg-orange-600 text-white hover:bg-orange-700"
+              className={BTN_PRIMARY}
             >
               {committing
                 ? "Finalizing..."
@@ -2139,13 +2307,21 @@ export function BatchScannerView({
       )}
 
       {commitError && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-700">
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+        >
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           {commitError}
         </div>
       )}
 
       {commitSuccess && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-800 flex items-center justify-between">
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800"
+        >
+          <Check className="h-4 w-4 shrink-0" />
           <span>
             Successfully indexed <strong>{commitSuccess.count}</strong> physical
             binder
@@ -2155,62 +2331,41 @@ export function BatchScannerView({
       )}
 
       {/* Staged OCR Queue with Exceptions-Only Filter */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="p-3 sm:px-4 sm:py-2.5 border-b border-slate-200 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
-          <div className="flex w-full sm:w-auto items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 rounded-lg overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setQueueFilter("all")}
-              className={`min-h-10 shrink-0 px-2.5 text-xs font-medium rounded tabular-nums ${
-                queueFilter === "all"
-                  ? "bg-white text-slate-900 shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <span className="sm:hidden">All ({queue.length})</span>
-              <span className="hidden sm:inline">
-                All Staged ({queue.length})
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setQueueFilter("exceptions")}
-              className={`min-h-10 shrink-0 px-2.5 text-xs font-medium rounded tabular-nums ${
-                queueFilter === "exceptions"
-                  ? "bg-white text-red-700 shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <span className="sm:hidden">
-                Exceptions ({exceptionItems.length})
-              </span>
-              <span className="hidden sm:inline">
-                Exceptions Only ({exceptionItems.length})
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setQueueFilter("ready")}
-              className={`min-h-10 shrink-0 px-2.5 text-xs font-medium rounded tabular-nums ${
-                queueFilter === "ready"
-                  ? "bg-white text-emerald-700 shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <span className="sm:hidden">
-                Ready ({highConfidenceReady.length})
-              </span>
-              <span className="hidden sm:inline">
-                High-Confidence ({highConfidenceReady.length})
-              </span>
-            </button>
+      <div className={`${CARD} overflow-hidden`}>
+        <div className="flex flex-col gap-2 border-b border-slate-200 p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4 sm:py-2.5">
+          <div
+            role="tablist"
+            aria-label="Filter staged covers"
+            className="flex w-full items-center gap-1 overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-0.5 sm:w-auto"
+          >
+            {filterTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={queueFilter === tab.id}
+                onClick={() => setQueueFilter(tab.id)}
+                className={`min-h-10 shrink-0 rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors motion-reduce:transition-none ${FOCUS} ${
+                  queueFilter === tab.id
+                    ? tab.active
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <span className="sm:hidden">
+                  {tab.short} ({tab.count})
+                </span>
+                <span className="hidden sm:inline">
+                  {tab.long} ({tab.count})
+                </span>
+              </button>
+            ))}
           </div>
 
           {queue.length > 0 && (
             <button
               type="button"
               onClick={() => updateQueue(() => [])}
-              className="min-h-11 px-2 text-xs text-slate-500 hover:text-red-700 self-end sm:self-auto"
+              className={`min-h-11 self-end rounded-lg px-3 text-xs font-medium text-slate-600 hover:bg-red-50 hover:text-red-700 sm:self-auto ${FOCUS}`}
             >
               Clear Queue
             </button>
@@ -2218,52 +2373,65 @@ export function BatchScannerView({
         </div>
 
         {visibleQueue.length === 0 ? (
-          <div className="px-4 py-10 sm:px-6 sm:py-12 text-center text-xs text-slate-500 leading-relaxed">
-            {queue.length === 0
-              ? "No cover pages staged yet. Start the auto-shutter camera, drop images, or click Simulate Stickered Binder."
-              : queueFilter === "exceptions"
-                ? "Zero exceptions — all staged binders have clean OCR and sticker verification."
-                : "No items match this queue tab."}
+          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center sm:px-6 sm:py-12">
+            {queueFilter === "exceptions" && queue.length > 0 ? (
+              <Check className="h-6 w-6 text-emerald-600" aria-hidden="true" />
+            ) : (
+              <Camera className="h-6 w-6 text-slate-300" aria-hidden="true" />
+            )}
+            <p className="max-w-md text-xs leading-relaxed text-slate-600">
+              {queue.length === 0
+                ? "No cover pages staged yet. Start the auto-shutter camera, drop images, or click Simulate Stickered Binder."
+                : queueFilter === "exceptions"
+                  ? "Zero exceptions — all staged binders have clean OCR and sticker verification."
+                  : "No items match this queue tab."}
+            </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-200">
+          <ul className="divide-y divide-slate-200">
             {visibleQueue.map((item) => {
               const hasException = isExceptionItem(item);
+              const fid = (k: string) => `${item.tempId}-${k}`;
+              const accent = hasException
+                ? "border-l-red-400"
+                : item.ocrState === "ready"
+                  ? "border-l-emerald-500"
+                  : "border-l-amber-300";
               return (
-                <div
+                <li
                   key={item.tempId}
-                  className="p-3 sm:p-4 flex flex-row gap-3 sm:gap-4 items-start"
+                  className={`flex flex-row items-start gap-3 border-l-4 p-3 sm:gap-4 sm:p-4 ${accent}`}
                 >
                   <img
                     src={item.previewDataUrl}
                     alt={item.fileName}
-                    className="w-[72px] h-24 sm:w-24 sm:h-32 object-cover rounded-lg border border-slate-200 bg-slate-50 shrink-0"
+                    className="h-24 w-[72px] shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-cover sm:h-32 sm:w-24"
                   />
 
-                  <div className="flex-1 min-w-0 w-full space-y-3">
+                  <div className="min-w-0 w-full flex-1 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         {item.preAssignedBinderCode && (
-                          <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-900">
-                            <QrCode className="w-3.5 h-3.5 text-orange-600" />
+                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-mono font-semibold text-slate-900">
+                            <QrCode className="h-3.5 w-3.5 text-orange-600" />
                             Sticker {item.preAssignedBinderCode}
                           </span>
-                        )}
-                        {item.preAssignedBinderCode && (
-                          <span className="text-slate-300">·</span>
                         )}
 
                         {item.ocrState === "scanning" ||
                         item.ocrState === "queued" ? (
-                          <span className="inline-flex items-center gap-1.5 text-amber-700 font-medium">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span
+                            className="inline-flex items-center gap-1.5 font-medium text-amber-800"
+                            role="status"
+                          >
+                            <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
                             {item.ocrState === "queued"
                               ? "Waiting for OCR slot..."
                               : "Extracting cover metadata..."}
                           </span>
                         ) : item.ocrState === "error" ? (
-                          <span className="inline-flex items-center gap-1.5 text-red-700 font-medium">
-                            <AlertCircle className="w-3.5 h-3.5" />
+                          <span className="inline-flex items-center gap-1.5 font-medium text-red-700">
+                            <AlertCircle className="h-3.5 w-3.5" />
                             {item.ocrError || "OCR failed"}
                           </span>
                         ) : (
@@ -2271,10 +2439,10 @@ export function BatchScannerView({
                             className={`inline-flex items-center gap-1.5 font-medium ${
                               item.confidence === "high"
                                 ? "text-emerald-700"
-                                : "text-amber-700"
+                                : "text-amber-800"
                             }`}
                           >
-                            <Check className="w-3.5 h-3.5" />
+                            <Check className="h-3.5 w-3.5" />
                             OCR Ready · Confidence: {item.confidence}
                           </span>
                         )}
@@ -2283,18 +2451,18 @@ export function BatchScannerView({
                           <span
                             className={`inline-flex items-center gap-1 font-medium ${
                               pendingQrTempId === item.tempId
-                                ? "text-amber-700"
+                                ? "text-amber-800"
                                 : "text-red-700"
                             }`}
                           >
                             {pendingQrTempId === item.tempId ? (
                               <>
-                                <QrCode className="w-3.5 h-3.5" />
+                                <QrCode className="h-3.5 w-3.5" />
                                 Waiting for close-up QR scan
                               </>
                             ) : (
                               <>
-                                <AlertTriangle className="w-3.5 h-3.5" />· No
+                                <AlertTriangle className="h-3.5 w-3.5" />· No
                                 valid Folio QR sticker on cover
                               </>
                             )}
@@ -2302,8 +2470,8 @@ export function BatchScannerView({
                         )}
 
                         {item.duplicateWarning && (
-                          <span className="inline-flex items-center gap-1 text-red-700 font-medium">
-                            <AlertTriangle className="w-3.5 h-3.5" />·{" "}
+                          <span className="inline-flex items-center gap-1 font-medium text-red-700">
+                            <AlertTriangle className="h-3.5 w-3.5" />·{" "}
                             {item.duplicateWarning} Remove it or change the
                             sticker ID to commit.
                           </span>
@@ -2312,13 +2480,13 @@ export function BatchScannerView({
                         {hasException &&
                           item.confidenceReason &&
                           item.ocrState === "ready" && (
-                            <span className="text-slate-500">
+                            <span className="text-slate-600">
                               — {item.confidenceReason}
                             </span>
                           )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1">
                         {item.ocrState === "error" && (
                           <button
                             type="button"
@@ -2328,20 +2496,20 @@ export function BatchScannerView({
                                 ocrError: undefined,
                               })
                             }
-                            className="inline-flex min-h-11 items-center gap-1 px-2 text-xs text-orange-700 hover:text-orange-800 font-medium"
+                            className={`inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-orange-700 hover:bg-orange-50 hover:text-orange-800 ${FOCUS}`}
                           >
-                            <RefreshCw className="w-3.5 h-3.5" />
+                            <RefreshCw className="h-3.5 w-3.5" />
                             Retry OCR
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => removeItem(item.tempId)}
-                          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-red-600"
+                          className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600 ${FOCUS}`}
                           title="Remove from queue"
                           aria-label="Remove staged cover"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
@@ -2349,14 +2517,14 @@ export function BatchScannerView({
                     {item.duplicateMatches &&
                       item.duplicateMatches.length > 0 && (
                         <div
-                          className={`px-3 py-2 rounded border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
                             item.duplicateAcknowledged
-                              ? "bg-slate-50 border-slate-200 text-slate-600"
-                              : "bg-amber-50 border-amber-200 text-amber-900"
+                              ? "border-slate-200 bg-slate-50 text-slate-600"
+                              : "border-amber-200 bg-amber-50 text-amber-900"
                           }`}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                          <div className="flex min-w-0 items-center gap-2">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700" />
                             <span className="truncate">
                               {item.duplicateAcknowledged
                                 ? "Acknowledged duplicate: "
@@ -2375,7 +2543,7 @@ export function BatchScannerView({
                             </span>
                           </div>
                           {!item.duplicateAcknowledged && (
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -2383,14 +2551,14 @@ export function BatchScannerView({
                                     duplicateAcknowledged: true,
                                   })
                                 }
-                                className="min-h-11 px-2 inline-flex items-center font-medium text-amber-900 underline hover:text-slate-900"
+                                className={`inline-flex min-h-11 items-center rounded-md px-2 font-medium text-amber-950 underline hover:text-slate-900 ${FOCUS}`}
                               >
                                 Keep anyway
                               </button>
                               <button
                                 type="button"
                                 onClick={() => removeItem(item.tempId)}
-                                className="min-h-11 px-2 inline-flex items-center font-medium text-red-700 underline hover:text-red-900"
+                                className={`inline-flex min-h-11 items-center rounded-md px-2 font-medium text-red-700 underline hover:text-red-900 ${FOCUS}`}
                               >
                                 Remove
                               </button>
@@ -2401,25 +2569,27 @@ export function BatchScannerView({
 
                     <ReviewLinePanel item={item} />
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                       <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                        <label htmlFor={fid("title")} className={LABEL}>
                           Extracted Title
                         </label>
                         <input
+                          id={fid("title")}
                           type="text"
                           value={item.title}
                           onChange={(e) =>
                             updateItem(item.tempId, { title: e.target.value })
                           }
-                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
+                          className={FIELD}
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                        <label htmlFor={fid("unit")} className={LABEL}>
                           Unit / Series
                         </label>
                         <input
+                          id={fid("unit")}
                           type="text"
                           value={[item.unitCode, item.seriesCode]
                             .filter(Boolean)
@@ -2432,14 +2602,15 @@ export function BatchScannerView({
                             });
                           }}
                           placeholder="e.g. SDN LFPS RADAI"
-                          className="w-full min-h-11 px-3 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
+                          className={`${FIELD} font-mono`}
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                        <label htmlFor={fid("date")} className={LABEL}>
                           Date Coverage
                         </label>
                         <input
+                          id={fid("date")}
                           type="text"
                           value={item.dateCoverage}
                           onChange={(e) =>
@@ -2448,17 +2619,18 @@ export function BatchScannerView({
                             })
                           }
                           placeholder="e.g. March 1-31, 2026"
-                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"
+                          className={FIELD}
                         />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                        <label htmlFor={fid("category")} className={LABEL}>
                           Auto-Matched Category
                         </label>
                         <select
+                          id={fid("category")}
                           value={item.categoryId ?? ""}
                           onChange={(e) =>
                             updateItem(item.tempId, {
@@ -2467,7 +2639,7 @@ export function BatchScannerView({
                                 : null,
                             })
                           }
-                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg bg-white"
+                          className={FIELD}
                         >
                           <option value="">Uncategorized</option>
                           {categories.map((c) => (
@@ -2478,10 +2650,11 @@ export function BatchScannerView({
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                        <label htmlFor={fid("location")} className={LABEL}>
                           Target Cabinet & Shelf
                         </label>
                         <select
+                          id={fid("location")}
                           value={item.locationId ?? ""}
                           onChange={(e) =>
                             updateItem(item.tempId, {
@@ -2490,7 +2663,7 @@ export function BatchScannerView({
                                 : null,
                             })
                           }
-                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg bg-white"
+                          className={FIELD}
                         >
                           <option value="">Unassigned</option>
                           {locations.map((loc) => (
@@ -2501,10 +2674,11 @@ export function BatchScannerView({
                         </select>
                       </div>
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                        <label htmlFor={fid("volume")} className={LABEL}>
                           Volume / Part
                         </label>
                         <input
+                          id={fid("volume")}
                           type="text"
                           value={item.volumeInfo}
                           onChange={(e) =>
@@ -2512,16 +2686,26 @@ export function BatchScannerView({
                               volumeInfo: e.target.value,
                             })
                           }
-                          className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg"
+                          className={FIELD}
                         />
                       </div>
                       {(item.metadataSchema ?? []).map((field) => (
                         <div key={field.key}>
-                          <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
-                            {field.label}{field.required ? " *" : ""}
+                          <label htmlFor={fid(`meta-${field.key}`)} className={LABEL}>
+                            {field.label}
+                            {field.required ? (
+                              <span className="text-red-600" aria-hidden="true">
+                                {" "}
+                                *
+                              </span>
+                            ) : null}
+                            {field.required && (
+                              <span className="sr-only"> (required)</span>
+                            )}
                           </label>
                           {field.type === "select" || field.type === "boolean" ? (
                             <select
+                              id={fid(`meta-${field.key}`)}
                               value={item.metadata?.[field.key] ?? ""}
                               onChange={(event) =>
                                 updateItem(item.tempId, {
@@ -2531,7 +2715,7 @@ export function BatchScannerView({
                                   },
                                 })
                               }
-                              className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg bg-white"
+                              className={FIELD}
                             >
                               <option value="">Not specified</option>
                               {(field.type === "boolean"
@@ -2543,6 +2727,7 @@ export function BatchScannerView({
                             </select>
                           ) : (
                             <input
+                              id={fid(`meta-${field.key}`)}
                               type={field.type === "number" ? "number" : "text"}
                               value={item.metadata?.[field.key] ?? ""}
                               onChange={(event) =>
@@ -2553,21 +2738,22 @@ export function BatchScannerView({
                                   },
                                 })
                               }
-                              className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg"
+                              className={FIELD}
                             />
                           )}
                           {field.helpText && (
-                            <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
+                            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
                               {field.helpText}
                             </p>
                           )}
                         </div>
                       ))}
                       <div>
-                        <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                        <label htmlFor={fid("sticker")} className={LABEL}>
                           Pre-Printed Sticker ID
                         </label>
                         <input
+                          id={fid("sticker")}
                           type="text"
                           value={item.preAssignedBinderCode || ""}
                           onChange={(e) => {
@@ -2591,15 +2777,15 @@ export function BatchScannerView({
                             });
                           }}
                           placeholder="Auto-assign on commit"
-                          className="w-full min-h-11 px-3 text-sm font-mono border border-slate-200 rounded-lg"
+                          className={`${FIELD} font-mono`}
                         />
                       </div>
                     </div>
                   </div>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </div>
     </div>
