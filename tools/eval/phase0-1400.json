@@ -1,0 +1,254 @@
+{
+  "max_dim": 1400,
+  "variant": "preprocess",
+  "summaries": {
+    "sample": {
+      "label": "sample 1400px preprocess",
+      "covers": 8,
+      "type_ok": "8/8",
+      "fields_correct": "25/40",
+      "covers_fully_correct": "2/8",
+      "field_accuracy": {
+        "title": 0.875,
+        "unitCode": 0.625,
+        "seriesCode": 0.25,
+        "dateCoverage": 0.5,
+        "volumeInfo": 0.875
+      },
+      "seconds_median": 3.32,
+      "mean_score_median": 0.827
+    }
+  },
+  "sample": [
+    {
+      "cover": "document sample 1.jpg",
+      "type_expected": "FUEL_TRIP_TICKET",
+      "type_actual": "FUEL_TRIP_TICKET",
+      "type_ok": true,
+      "fields_wrong": [],
+      "seconds": 4.53,
+      "lines": 19,
+      "mean_score": 0.798,
+      "low_share": 0.053,
+      "expected": {
+        "title": "Report of Fuel Consumption and Driver's Trip Tickets",
+        "unitCode": "",
+        "seriesCode": "",
+        "dateCoverage": "August, 2026",
+        "volumeInfo": "FILE: COA"
+      },
+      "actual": {
+        "title": "Report of Fuel Consumption and Driver's Trip Tickets",
+        "unitCode": "",
+        "seriesCode": "",
+        "dateCoverage": "August, 2026",
+        "volumeInfo": "FILE: COA"
+      },
+      "text": "RepublicofthePhilippines\nOFFICEOFTHEPRESIDENT\nNATIONALIRRIGATIONADMINISTRATION\nBR\nCARAGAREGIONOFFICE\nB-F\nORIGIN\nCO\nREPORTOFFUEL\nTO DE\nSUED\nCONSUMPTION AND DRIVER'S\nELNOR\nninistratic\nTRIP TICKETSFOR THEMONTH OF\ngao City\nAUGUST,2026.\nIBARNES\nFILE:COA"
+    },
+    {
+      "cover": "document sample 2.jpg",
+      "type_expected": "REPORT_CHECK_ISSUED",
+      "type_actual": "REPORT_CHECK_ISSUED",
+      "type_ok": true,
+      "fields_wrong": [
+        "seriesCode",
+        "dateCoverage"
+      ],
+      "seconds": 3.51,
+      "lines": 18,
+      "mean_score": 0.827,
+      "low_share": 0.0,
+      "expected": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "May 1-31, 2026",
+        "volumeInfo": "BND-0015 | COA | ORIGINAL"
+      },
+      "actual": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "",
+        "dateCoverage": "",
+        "volumeInfo": "BND-0015 | COA | ORIGINAL"
+      },
+      "text": "CHECK\nFUND:5O1LFPS\nORIGINAL\nCOA\nREPORTOFCHECKISSUED\nNIA SDN, SURIGAO DEL NORTE\n(National IrrigationAdministration)\nSURIGAODELNORTE-DINAGAT ISLAND,SATELLITEOFFICE\nSitio Bacud,Brgy.Luna, Surigao City\n(SDN)\nenodel\n101173\nCHRISTINEP.LIBARNES\nSDO\nBND-0015\not24h332gd\nMAY1-31,2026\nPRE-PRINTED STICKER"
+    },
+    {
+      "cover": "document sample 3.jpg",
+      "type_expected": "REPORT_ADA",
+      "type_actual": "REPORT_ADA",
+      "type_ok": true,
+      "fields_wrong": [
+        "unitCode",
+        "seriesCode",
+        "dateCoverage",
+        "volumeInfo"
+      ],
+      "seconds": 2.71,
+      "lines": 10,
+      "mean_score": 0.824,
+      "low_share": 0.0,
+      "expected": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 COB",
+        "dateCoverage": "January 16-31, 2026",
+        "volumeInfo": "BND-0018 | COA | ORIGINAL"
+      },
+      "actual": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "",
+        "seriesCode": "",
+        "dateCoverage": "",
+        "volumeInfo": "BND-0018"
+      },
+      "text": "ADMI\n1963\nNIA13ASDI-FS-CU-004-00\nCOAORIGINALFILE\n501COB\nREPORTOFADVICETODEBITACCOUNTISSUED\nJANUARY16-31,2026\nBND-0018\npciok50iev\nPRE-PRINTEDSTICKER"
+    },
+    {
+      "cover": "document sample 4.jpg",
+      "type_expected": "CONSTRUCTION_PROJECT",
+      "type_actual": "CONSTRUCTION_PROJECT",
+      "type_ok": true,
+      "fields_wrong": [
+        "title",
+        "seriesCode"
+      ],
+      "seconds": 3.13,
+      "lines": 14,
+      "mean_score": 0.839,
+      "low_share": 0.071,
+      "expected": {
+        "title": "SAN JOSE CIS",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "CALAMITY REPAIR-SAN JOSE CIS-2023-DI-ASDI-IMO",
+        "dateCoverage": "",
+        "volumeInfo": "BND-0004"
+      },
+      "actual": {
+        "title": "SANJOSECIS",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "",
+        "dateCoverage": "",
+        "volumeInfo": "BND-0004"
+      },
+      "text": "FP\nALONTQ\nCONSTRUCTION SERVICES\nProject Name\n:SANJOSECIS\nContractNo.\n:CALAMITYREPAIR-SANJOSECIS-2023-DI-ASDI-IMO\nProject Description\n: Repair of Canalization\nContractor\n:FPALONTOCONSTRUCTIONSERVICES\nBND-0004\nbhyekyshu2\nPRE-PRINTED STICKER"
+    },
+    {
+      "cover": "document sample 5.jpg",
+      "type_expected": "EQUIPMENT_MONTHLY",
+      "type_actual": "EQUIPMENT_MONTHLY",
+      "type_ok": true,
+      "fields_wrong": [],
+      "seconds": 2.08,
+      "lines": 5,
+      "mean_score": 0.828,
+      "low_share": 0.0,
+      "expected": {
+        "title": "Equipment Monthly Report",
+        "unitCode": "",
+        "seriesCode": "",
+        "dateCoverage": "August, 2026",
+        "volumeInfo": ""
+      },
+      "actual": {
+        "title": "Equipment Monthly Report",
+        "unitCode": "",
+        "seriesCode": "",
+        "dateCoverage": "August, 2026",
+        "volumeInfo": ""
+      },
+      "text": "EQUIPMENTMONTHLY\nREMARKS\nREPORT\nFORTHEPERIODOF\nAUGUST,2026"
+    },
+    {
+      "cover": "document sample 6.jpg",
+      "type_expected": "REPORT_LIQUIDATION",
+      "type_actual": "REPORT_LIQUIDATION",
+      "type_ok": true,
+      "fields_wrong": [
+        "seriesCode",
+        "dateCoverage"
+      ],
+      "seconds": 3.08,
+      "lines": 14,
+      "mean_score": 0.811,
+      "low_share": 0.071,
+      "expected": {
+        "title": "Report of Liquidation",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 CARP IC",
+        "dateCoverage": "September 1-30, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "actual": {
+        "title": "Report of Liquidation",
+        "unitCode": "NIA SDN",
+        "seriesCode": "",
+        "dateCoverage": "",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "text": "FUND:5O1CARPIC\nORIGINAL\nCOA\nREPORTOFLIQUIDATION\nNIA SDN, SURIGAO DEL NORTE\n(National IrrigationAdministration)\nSURIGAODELNORTE-DINAGATISLAND,SATELLITEOFFICE\nSitio Bacud,Brgy.Luna, Surigao City\n(SDN)\nCHRISTINE P.LIBARNES\nSDO\nSEPTEMBER1-30,2026\nIAL\nOB"
+    },
+    {
+      "cover": "document sample 7.jpg",
+      "type_expected": "REPORT_CHECK_ISSUED",
+      "type_actual": "REPORT_CHECK_ISSUED",
+      "type_ok": true,
+      "fields_wrong": [
+        "unitCode",
+        "seriesCode"
+      ],
+      "seconds": 4.14,
+      "lines": 18,
+      "mean_score": 0.86,
+      "low_share": 0.0,
+      "expected": {
+        "title": "Report of Check Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 COB",
+        "dateCoverage": "June 1-15, 2026",
+        "volumeInfo": "FILE: 2 | BND-0022 | CHECK #1318693-1318742 | COA COPY | ORIGINAL"
+      },
+      "actual": {
+        "title": "Report of Check Issued",
+        "unitCode": "",
+        "seriesCode": "",
+        "dateCoverage": "June 1-15, 2026",
+        "volumeInfo": "FILE: 2 | BND-0022 | CHECK #1318693-1318742 | COA COPY | ORIGINAL"
+      },
+      "text": "Republicofthe Philippines\nNATIONALIRRIGATIONADMINISTRATION\nOFFICEOFTHEPRESIDENT\nCARAGAREGIONALOFFICE\nCOA COPY\nORIGINAL\nASDIIMO\nFUND501COB\nREPORTOFCHECK\nISSUED\nCHECK#1318693-1318742\nJUNE 1-15, 2026\nBND-0022\n5dordtsg28\nPRE-PRINTEDSTICKER\nFILE 2\nNAomoundyanasBuanty600hlppin\nTelefaxNumber: (085)8152602"
+    },
+    {
+      "cover": "document sample 8.jpg",
+      "type_expected": "REPORT_CHECK_ISSUED",
+      "type_actual": "REPORT_CHECK_ISSUED",
+      "type_ok": true,
+      "fields_wrong": [
+        "unitCode",
+        "seriesCode",
+        "dateCoverage"
+      ],
+      "seconds": 3.63,
+      "lines": 14,
+      "mean_score": 0.85,
+      "low_share": 0.0,
+      "expected": {
+        "title": "Report of Check Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 COB",
+        "dateCoverage": "September 1-15, 2026",
+        "volumeInfo": "FILE: 2 | CHECK #1319010-1319062 | COA COPY | ORIGINAL"
+      },
+      "actual": {
+        "title": "Report of Check Issued",
+        "unitCode": "",
+        "seriesCode": "",
+        "dateCoverage": "",
+        "volumeInfo": "FILE: 2 | CHECK #1319010-1319062 | COA COPY | ORIGINAL"
+      },
+      "text": "Republicof the Philippinrs\nNATIONALIRRICATIONADMINISTRATION\nOFFICE OF THE PRESIDENT\nCARAGA RGIONAI OFICI\nCOA COPY\nORIGINAL\nASDIIMO\nFUND501COB\nREPORTOF CHECK\nISSUED\nCHECK#1319010-1319062\nSEPTEMBER1-15,2026\nFILE 2\neietauNumber:(085)8152602"
+    }
+  ],
+  "wall_seconds": 30.7
+}

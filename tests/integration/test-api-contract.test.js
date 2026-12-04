@@ -8,17 +8,18 @@ import path from 'node:path';
 
 test('API contract smoke test with an empty database', async (t) => {
   const port = 3199;
-  const dbPath = path.join(os.tmpdir(), `dolku-track-contract-${process.pid}.db`);
+  const dbPath = path.join(os.tmpdir(), `docclassifier-contract-${process.pid}.db`);
+  const datasetPath = path.join(os.tmpdir(), `docclassifier-dataset-${process.pid}`);
   const child = spawn(process.execPath, ['server.js'], {
     cwd: process.cwd(),
     env: {
       ...process.env,
       PORT: String(port),
       DB_PATH: dbPath,
+      DATASET_DIR: datasetPath,
       NODE_ENV: 'production',
-      OCR_PROVIDER: 'openrouter',
-      OPENROUTER_API_KEY: '',
-      OCR_SERVICE_URL: 'http://127.0.0.1:1',
+      OCR_TRAINING_TOKEN: 'contract-test-token',
+      ENGINE_URL: 'http://127.0.0.1:1',
     },
     stdio: 'ignore',
   });
@@ -30,6 +31,7 @@ test('API contract smoke test with an empty database', async (t) => {
     for (const suffix of ['', '-shm', '-wal']) {
       fs.rmSync(`${dbPath}${suffix}`, { force: true });
     }
+    fs.rmSync(datasetPath, { force: true, recursive: true });
   });
 
   let ready = false;
@@ -47,15 +49,208 @@ test('API contract smoke test with an empty database', async (t) => {
 
   assert.equal(ready, true, 'server should become reachable');
 
+  const schemasRes = await fetch(`http://127.0.0.1:${port}/api/ocr/schemas`);
+  assert.equal(schemasRes.status, 200);
+  const schemas = await schemasRes.json();
+  assert.equal(schemas.schemas.length, 6);
+
+  const unauthorizedSchemaRes = await fetch(`http://127.0.0.1:${port}/api/ocr/schemas`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ documentType: 'PROCUREMENT_AWARD' }),
+  });
+  assert.equal(unauthorizedSchemaRes.status, 403);
+
+  const invalidKeyRes = await fetch(`http://127.0.0.1:${port}/api/ocr/schemas`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-training-token': 'contract-test-token',
+    },
+    body: JSON.stringify({
+      documentType: 'INVALID_KEY_SAMPLE',
+      displayName: 'Invalid Key Sample',
+      description: '',
+      detectionKeywords: ['sample'],
+      fields: [{
+        key: 'Contract Number',
+        label: 'Contract Number',
+        type: 'text',
+        required: false,
+        helpText: '',
+        options: [],
+      }],
+    }),
+  });
+  assert.equal(invalidKeyRes.status, 400);
+  assert.match((await invalidKeyRes.json()).error, /"Contract Number".*invalid key "Contract Number"/);
+
+  const duplicateKeyRes = await fetch(`http://127.0.0.1:${port}/api/ocr/schemas`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-training-token': 'contract-test-token',
+    },
+    body: JSON.stringify({
+      documentType: 'DUPLICATE_KEY_SAMPLE',
+      displayName: 'Duplicate Key Sample',
+      description: '',
+      detectionKeywords: ['sample'],
+      fields: [
+        {
+          key: 'document_number',
+          label: 'Document Number',
+          type: 'text',
+          required: false,
+          helpText: '',
+          options: [],
+        },
+        {
+          key: 'document_number',
+          label: 'Award Number',
+          type: 'text',
+          required: false,
+          helpText: '',
+          options: [],
+        },
+      ],
+    }),
+  });
+  assert.equal(duplicateKeyRes.status, 400);
+  assert.match((await duplicateKeyRes.json()).error, /"Award Number".*key "document_number"/);
+
+  const customSchemaPayload = {
+    documentType: 'PROCUREMENT_AWARD',
+    displayName: 'Procurement Award',
+    description: 'Award documents',
+    detectionKeywords: ['notice of award'],
+    fields: [{
+      key: 'contract_number',
+      label: 'Contract Number',
+      type: 'text',
+      required: true,
+      helpText: '',
+      options: [],
+    }],
+  };
+  const createSchemaRes = await fetch(`http://127.0.0.1:${port}/api/ocr/schemas`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-training-token': 'contract-test-token',
+    },
+    body: JSON.stringify(customSchemaPayload),
+  });
+  assert.equal(createSchemaRes.status, 201);
+  const createdSchema = await createSchemaRes.json();
+  assert.equal(createdSchema.schemaVersion, 1);
+  assert.equal(createdSchema.builtIn, false);
+
+  const invalidBatchRes = await fetch(`http://127.0.0.1:${port}/api/binders/batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items: [{
+        title: 'Award File',
+        documentType: 'PROCUREMENT_AWARD',
+        schemaVersion: 1,
+        metadata: { contract_number: '' },
+      }],
+    }),
+  });
+  assert.equal(invalidBatchRes.status, 400);
+  assert.match((await invalidBatchRes.json()).error, /Required metadata field/);
+
+  const commitRes = await fetch(`http://127.0.0.1:${port}/api/binders/batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items: [{
+        title: 'Award File',
+        documentType: 'PROCUREMENT_AWARD',
+        schemaVersion: 1,
+        metadata: { contract_number: 'NIA-2026-001' },
+      }],
+    }),
+  });
+  assert.equal(commitRes.status, 201);
+  const committed = await commitRes.json();
+  const binderId = committed.binders[0].id;
+  assert.deepEqual(committed.binders[0].metadata, { contract_number: 'NIA-2026-001' });
+
+  const updateSchemaRes = await fetch(
+    `http://127.0.0.1:${port}/api/ocr/schemas/PROCUREMENT_AWARD`,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-training-token': 'contract-test-token',
+      },
+      body: JSON.stringify({
+        ...customSchemaPayload,
+        fields: [{ ...customSchemaPayload.fields[0], label: 'Agreement Number' }],
+      }),
+    },
+  );
+  assert.equal(updateSchemaRes.status, 200);
+  assert.equal((await updateSchemaRes.json()).schemaVersion, 2);
+
+  const detailRes = await fetch(`http://127.0.0.1:${port}/api/binders/${binderId}`);
+  assert.equal(detailRes.status, 200);
+  const detail = await detailRes.json();
+  assert.equal(detail.binder.schemaVersion, 1);
+  assert.equal(detail.binder.metadataSchema[0].label, 'Contract Number');
+
   const bindersRes = await fetch(`http://127.0.0.1:${port}/api/binders`);
   assert.equal(bindersRes.status, 200);
-  assert.deepEqual(await bindersRes.json(), []);
+  const binders = await bindersRes.json();
+  assert.equal(binders.length, 1);
+  assert.equal(binders[0].documentType, 'PROCUREMENT_AWARD');
 
-  const ocrConfigRes = await fetch(`http://127.0.0.1:${port}/api/ocr/config`);
-  assert.equal(ocrConfigRes.status, 200);
-  const ocrConfig = await ocrConfigRes.json();
-  assert.equal(ocrConfig.provider, 'openrouter');
-  assert.equal(ocrConfig.maxConcurrency, 3);
+  const engineConfigRes = await fetch(`http://127.0.0.1:${port}/api/engine/config`);
+  assert.equal(engineConfigRes.status, 200);
+  const engineConfig = await engineConfigRes.json();
+  assert.equal(engineConfig.engine, 'PP-OCRv5');
+  assert.equal(engineConfig.device, 'cpu');
+  assert.equal(engineConfig.maxDimension, 1600);
+  assert.equal(engineConfig.concurrency, 1);
+  assert.equal(engineConfig.models.length, 2);
+
+  const corpusBefore = await fetch(`http://127.0.0.1:${port}/api/engine/corpus`);
+  assert.equal(corpusBefore.status, 200);
+  assert.equal((await corpusBefore.json()).corrections, 0);
+
+  // A clerk correcting a field is the only training signal, so it has to land
+  // on the binder and in the corpus export in one call.
+  const correctionRes = await fetch(
+    `http://127.0.0.1:${port}/api/binders/${binderId}/correction`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        operatorName: 'Contract Test',
+        corrections: [{ field: 'title', correctedValue: 'Award File (corrected)' }],
+      }),
+    },
+  );
+  assert.equal(correctionRes.status, 200);
+  const correction = await correctionRes.json();
+  assert.equal(correction.corrections, 1);
+  assert.equal(correction.binder.title, 'Award File (corrected)');
+
+  const corpusAfter = await (await fetch(`http://127.0.0.1:${port}/api/engine/corpus`)).json();
+  assert.equal(corpusAfter.corrections, 1);
+  assert.equal(corpusAfter.correctionsPending, 1);
+
+  const unknownFieldRes = await fetch(
+    `http://127.0.0.1:${port}/api/binders/${binderId}/correction`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ corrections: [{ field: 'colour', correctedValue: 'blue' }] }),
+    },
+  );
+  assert.equal(unknownFieldRes.status, 400);
 
   const invalidLocationRes = await fetch(`http://127.0.0.1:${port}/api/locations`, {
     method: 'POST',
@@ -65,23 +260,24 @@ test('API contract smoke test with an empty database', async (t) => {
   assert.equal(invalidLocationRes.status, 400);
   assert.equal(typeof (await invalidLocationRes.json()).error, 'string');
 
-  const ocrRes = await fetch(`http://127.0.0.1:${port}/api/ocr/cover`, {
+  const ocrRes = await fetch(`http://127.0.0.1:${port}/api/engine/process`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ imageBase64: 'aW1hZ2U=', mimeType: 'image/jpeg' }),
   });
   assert.equal(ocrRes.status, 502);
-  assert.match((await ocrRes.json()).error, /Unable to reach the OCR service/);
+  assert.match((await ocrRes.json()).error, /Unable to reach the engine/);
 
   const reportsRes = await fetch(`http://127.0.0.1:${port}/api/reports`);
   assert.equal(reportsRes.status, 200);
   const reports = await reportsRes.json();
-  assert.equal(reports.totals.totalBinders, 0);
+  assert.equal(reports.totals.totalBinders, 1);
 });
 
-test('OCR endpoint proxies covers to the two-stage OCR service', async (t) => {
+test('the process endpoint proxies covers to the extraction engine', async (t) => {
   const appPort = 32000 + (process.pid % 20000);
-  const dbPath = path.join(os.tmpdir(), `dolku-track-ocr-proxy-${process.pid}.db`);
+  const dbPath = path.join(os.tmpdir(), `docclassifier-engine-proxy-${process.pid}.db`);
+  const datasetPath = path.join(os.tmpdir(), `docclassifier-engine-dataset-${process.pid}`);
   let receivedContentType;
   let receivedBody = '';
   let responseDelayMs = 0;
@@ -109,6 +305,25 @@ test('OCR endpoint proxies covers to the two-stage OCR service', async (t) => {
         rawCoverText: 'ASDI IMO\nFUND 501 COB\nREPORT OF CHECKS ISSUED',
         confidence: 'medium',
         confidenceReason: 'Test fixture requires verification.',
+        documentType: 'PROCUREMENT_AWARD',
+        schemaVersion: 1,
+        typeConfidence: 0.91,
+        metadata: { contract_number: 'NIA-2026-001' },
+        reviewReasons: ['spacing_uncertain:title'],
+        fieldEvidence: { title: { lineIds: [2], rule: 'type_label' } },
+        fieldScores: { title: 0.9 },
+        lines: [
+          { id: 0, text: 'ASDI IMO', score: 0.94, box: [10, 10, 200, 40], rotation: 0 },
+          { id: 1, text: 'FUND 501 COB', score: 0.93, box: [10, 50, 300, 80], rotation: 0 },
+        ],
+        engine: {
+          name: 'paddleocr',
+          version: '3.3.1',
+          models: ['PP-OCRv5_mobile_det', 'PP-OCRv5_mobile_rec'],
+          device: 'cpu',
+          ms: 2800,
+          pageRotation: 0,
+        },
       }));
     }, responseDelayMs);
   });
@@ -123,10 +338,11 @@ test('OCR endpoint proxies covers to the two-stage OCR service', async (t) => {
       ...process.env,
       PORT: String(appPort),
       DB_PATH: dbPath,
+      DATASET_DIR: datasetPath,
       NODE_ENV: 'production',
-      OCR_PROVIDER: 'ollama',
-      OCR_SERVICE_URL: `http://127.0.0.1:${serviceAddress.port}`,
-      OCR_SERVICE_REQUEST_TIMEOUT_MS: '1000',
+      OCR_TRAINING_TOKEN: 'contract-test-token',
+      ENGINE_URL: `http://127.0.0.1:${serviceAddress.port}`,
+      ENGINE_REQUEST_TIMEOUT_MS: '1000',
     },
     stdio: 'ignore',
   });
@@ -139,6 +355,7 @@ test('OCR endpoint proxies covers to the two-stage OCR service', async (t) => {
     for (const suffix of ['', '-shm', '-wal']) {
       fs.rmSync(`${dbPath}${suffix}`, { force: true });
     }
+    fs.rmSync(datasetPath, { force: true, recursive: true });
   });
 
   let ready = false;
@@ -155,12 +372,12 @@ test('OCR endpoint proxies covers to the two-stage OCR service', async (t) => {
   }
   assert.equal(ready, true, 'server should become reachable');
 
-  const ocrConfigRes = await fetch(`http://127.0.0.1:${appPort}/api/ocr/config`);
-  assert.equal(ocrConfigRes.status, 200);
-  const ocrConfig = await ocrConfigRes.json();
-  assert.equal(ocrConfig.provider, 'ollama');
-  assert.equal(ocrConfig.maxConcurrency, 1);
-  assert.equal(ocrConfig.timeoutMs, 1000);
+  const engineConfigRes = await fetch(`http://127.0.0.1:${appPort}/api/engine/config`);
+  assert.equal(engineConfigRes.status, 200);
+  const engineConfig = await engineConfigRes.json();
+  assert.equal(engineConfig.engine, 'PP-OCRv5');
+  assert.equal(engineConfig.concurrency, 1);
+  assert.equal(engineConfig.timeoutMs, 1000);
 
   const categoryRes = await fetch(`http://127.0.0.1:${appPort}/api/categories`, {
     method: 'POST',
@@ -173,7 +390,30 @@ test('OCR endpoint proxies covers to the two-stage OCR service', async (t) => {
   });
   assert.equal(categoryRes.status, 201);
 
-  const ocrRes = await fetch(`http://127.0.0.1:${appPort}/api/ocr/cover`, {
+  const customSchemaRes = await fetch(`http://127.0.0.1:${appPort}/api/ocr/schemas`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-training-token': 'contract-test-token',
+    },
+    body: JSON.stringify({
+      documentType: 'PROCUREMENT_AWARD',
+      displayName: 'Procurement Award',
+      description: '',
+      detectionKeywords: ['notice of award'],
+      fields: [{
+        key: 'contract_number',
+        label: 'Contract Number',
+        type: 'text',
+        required: true,
+        helpText: '',
+        options: [],
+      }],
+    }),
+  });
+  assert.equal(customSchemaRes.status, 201);
+
+  const ocrRes = await fetch(`http://127.0.0.1:${appPort}/api/engine/process`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ imageBase64: 'aW1hZ2U=', mimeType: 'image/jpeg' }),
@@ -183,13 +423,24 @@ test('OCR endpoint proxies covers to the two-stage OCR service', async (t) => {
   assert.equal(result.title, 'Report of Checks Issued');
   assert.equal(result.confidence, 'medium');
   assert.equal(result.matchedCategoryId, null);
+  assert.equal(result.documentType, 'PROCUREMENT_AWARD');
+  assert.deepEqual(result.metadata, { contract_number: 'NIA-2026-001' });
+  assert.equal(result.metadataSchema[0].label, 'Contract Number');
+  assert.deepEqual(result.reviewReasons, ['spacing_uncertain:title']);
+  assert.equal(result.lines.length, 2);
+  assert.equal(result.fieldEvidence.title.rule, 'type_label');
+  assert.equal(result.engine.name, 'paddleocr');
+  assert.equal(result.engine.pageRotation, 0);
+  assert.equal(typeof result.engineRunId, 'number');
   assert.match(receivedContentType, /^multipart\/form-data; boundary=/);
   assert.match(receivedBody, /name="file"; filename="cover\.jpg"/);
+  assert.match(receivedBody, /name="schemas_json"/);
+  assert.match(receivedBody, /PROCUREMENT_AWARD/);
   assert.match(receivedBody, /\r\n\r\nimage\r\n/);
   assert.equal(result.rawCoverText, 'ASDI IMO\nFUND 501 COB\nREPORT OF CHECKS ISSUED');
 
   responseAsHtml = true;
-  const nonJsonRes = await fetch(`http://127.0.0.1:${appPort}/api/ocr/cover`, {
+  const nonJsonRes = await fetch(`http://127.0.0.1:${appPort}/api/engine/process`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ imageBase64: 'aW1hZ2U=', mimeType: 'image/jpeg' }),
@@ -199,7 +450,7 @@ test('OCR endpoint proxies covers to the two-stage OCR service', async (t) => {
   responseAsHtml = false;
 
   responseDelayMs = 1200;
-  const timeoutRes = await fetch(`http://127.0.0.1:${appPort}/api/ocr/cover`, {
+  const timeoutRes = await fetch(`http://127.0.0.1:${appPort}/api/engine/process`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ imageBase64: 'aW1hZ2U=', mimeType: 'image/jpeg' }),

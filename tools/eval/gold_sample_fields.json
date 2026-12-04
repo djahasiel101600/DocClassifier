@@ -1,0 +1,69 @@
+{
+  "note": "Absolute gold for the eight covers in 'sample documents'. Values were read back from the covers and confirmed field by field when the rule fixes were verified (2026-12-03); a blank means the cover does not print that value. These eight are the tuning set the rules were developed against -- they are not blind, so treat them as a regression gate, not as generalisation evidence.",
+  "covers": {
+    "document sample 1.jpg": {
+      "documentType": "FUEL_TRIP_TICKET",
+      "title": "Report of Fuel Consumption and Driver's Trip Tickets",
+      "unitCode": "",
+      "seriesCode": "",
+      "dateCoverage": "August, 2026",
+      "volumeInfo": "FILE: COA"
+    },
+    "document sample 2.jpg": {
+      "documentType": "REPORT_CHECK_ISSUED",
+      "title": "Report of Check Issued",
+      "unitCode": "NIA SDN",
+      "seriesCode": "501 LFPS",
+      "dateCoverage": "May 1-31, 2026",
+      "volumeInfo": "BND-0015 | COA | ORIGINAL"
+    },
+    "document sample 3.jpg": {
+      "documentType": "REPORT_ADA",
+      "title": "Report of Advice to Debit Account Issued",
+      "unitCode": "ASDI IMO",
+      "seriesCode": "501 COB",
+      "dateCoverage": "January 16-31, 2026",
+      "volumeInfo": "BND-0018 | COA | ORIGINAL"
+    },
+    "document sample 4.jpg": {
+      "documentType": "CONSTRUCTION_PROJECT",
+      "title": "SAN JOSE CIS",
+      "unitCode": "ASDI IMO",
+      "seriesCode": "CALAMITY REPAIR-SAN JOSE CIS-2023-DI-ASDI-IMO",
+      "dateCoverage": "",
+      "volumeInfo": "BND-0004"
+    },
+    "document sample 5.jpg": {
+      "documentType": "EQUIPMENT_MONTHLY",
+      "title": "Equipment Monthly Report",
+      "unitCode": "",
+      "seriesCode": "",
+      "dateCoverage": "August, 2026",
+      "volumeInfo": ""
+    },
+    "document sample 6.jpg": {
+      "documentType": "REPORT_LIQUIDATION",
+      "title": "Report of Liquidation",
+      "unitCode": "NIA SDN",
+      "seriesCode": "501 CARP IC",
+      "dateCoverage": "September 1-30, 2026",
+      "volumeInfo": "COA | ORIGINAL"
+    },
+    "document sample 7.jpg": {
+      "documentType": "REPORT_CHECK_ISSUED",
+      "title": "Report of Check Issued",
+      "unitCode": "ASDI IMO",
+      "seriesCode": "501 COB",
+      "dateCoverage": "June 1-15, 2026",
+      "volumeInfo": "FILE: 2 | BND-0022 | CHECK #1318693-1318742 | COA COPY | ORIGINAL"
+    },
+    "document sample 8.jpg": {
+      "documentType": "REPORT_CHECK_ISSUED",
+      "title": "Report of Check Issued",
+      "unitCode": "ASDI IMO",
+      "seriesCode": "501 COB",
+      "dateCoverage": "September 1-15, 2026",
+      "volumeInfo": "FILE: 2 | CHECK #1319010-1319062 | COA COPY | ORIGINAL"
+    }
+  }
+}

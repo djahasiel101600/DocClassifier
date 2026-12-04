@@ -48,6 +48,7 @@ export function BinderDetailDrawer({
   const [seriesCode, setSeriesCode] = useState('');
   const [dateCoverage, setDateCoverage] = useState('');
   const [volumeInfo, setVolumeInfo] = useState('');
+  const [customMetadata, setCustomMetadata] = useState<Record<string, string>>({});
   const [categoryId, setCategoryId] = useState<number | ''>('');
   const [notes, setNotes] = useState('');
   const [savingMeta, setSavingMeta] = useState(false);
@@ -74,6 +75,7 @@ export function BinderDetailDrawer({
       setSeriesCode(data.binder.seriesCode || '');
       setDateCoverage(data.binder.dateCoverage || '');
       setVolumeInfo(data.binder.volumeInfo || '');
+      setCustomMetadata(data.binder.metadata || {});
       setCategoryId(data.binder.categoryId ?? '');
       setNotes(data.binder.notes || '');
       setTargetLocId(data.binder.locationId ?? data.binder.homeLocationId ?? '');
@@ -101,7 +103,7 @@ export function BinderDetailDrawer({
     setSavingMeta(true);
     setError('');
     try {
-      await api.updateBinder(binder.id, {
+      const payload = {
         title: title.trim(),
         unitCode: unitCode.trim() || null,
         seriesCode: seriesCode.trim() || null,
@@ -109,7 +111,11 @@ export function BinderDetailDrawer({
         volumeInfo: volumeInfo.trim() || null,
         categoryId: categoryId === '' ? null : Number(categoryId),
         notes: notes.trim() || null,
-      });
+        ...(binder.documentType && binder.schemaVersion
+          ? { metadata: customMetadata }
+          : {}),
+      };
+      await api.updateBinder(binder.id, payload);
       await loadDetail(binder.id);
       onUpdated();
     } catch (err: unknown) {
@@ -551,6 +557,45 @@ export function BinderDetailDrawer({
                       className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
                     />
                   </div>
+                  {binder.metadataSchema.length > 0 && (
+                    <div className="space-y-3 border-t border-slate-100 pt-3">
+                      <div className="text-[11px] font-semibold text-slate-700">
+                        {binder.metadataSchema.map((field) => (
+                          <div key={field.key} className="mb-3 last:mb-0">
+                            <label className="mb-1 block font-medium text-slate-500">
+                              {field.label}{field.required ? ' *' : ''}
+                            </label>
+                            {field.type === 'select' || field.type === 'boolean' ? (
+                              <select
+                                value={customMetadata[field.key] || ''}
+                                onChange={(event) => setCustomMetadata((current) => ({
+                                  ...current,
+                                  [field.key]: event.target.value,
+                                }))}
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                              >
+                                <option value="">Not specified</option>
+                                {(field.type === 'boolean' ? ['Yes', 'No'] : field.options).map((option) => (
+                                  <option key={option} value={option}>{option}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type={field.type === 'number' ? 'number' : 'text'}
+                                value={customMetadata[field.key] || ''}
+                                onChange={(event) => setCustomMetadata((current) => ({
+                                  ...current,
+                                  [field.key]: event.target.value,
+                                }))}
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+                              />
+                            )}
+                            {field.helpText && <p className="mt-1 text-[10px] text-slate-500">{field.helpText}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 

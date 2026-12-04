@@ -19,7 +19,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { BatchStagedItem, Binder, CategoryItem, LocationItem } from "../types";
-import { api } from "../lib/api";
+import { api, type EngineConfig } from "../lib/api";
 import {
   captureVideoFrame,
   compressCoverImage,
@@ -29,6 +29,11 @@ import {
   parseFolioQrPayload,
   playIntakeTone,
 } from "../lib/imageUtils";
+import {
+  loadStagedQueue,
+  saveStagedQueue,
+} from "../lib/stagedQueueStorage";
+import { ReviewLinePanel } from "./ReviewLinePanel";
 
 interface BatchScannerViewProps {
   locations: LocationItem[];
@@ -122,8 +127,15 @@ export function BatchScannerView({
   const [ocrConcurrency, setOcrConcurrency] = useState(
     DEFAULT_OCR_CONCURRENCY,
   );
+  const [ocrConfig, setOcrConfig] = useState<EngineConfig | null>(null);
+  const [warmupState, setWarmupState] = useState<
+    "idle" | "loading" | "ready" | "error"
+  >("idle");
+  const [warmupMessage, setWarmupMessage] = useState("");
 
   const [queue, setQueue] = useState<BatchStagedItem[]>([]);
+  const [queueHydrated, setQueueHydrated] = useState(false);
+  const [queueStorageError, setQueueStorageError] = useState("");
   const [defaultLocationId, setDefaultLocationId] = useState<number | "">(
     locations[0]?.id ?? "",
   );
@@ -188,6 +200,25 @@ export function BatchScannerView({
   const locationsRef = useRef<LocationItem[]>(locations);
   const categoriesRef = useRef<CategoryItem[]>(categories);
 
+  const persistQueue = useCallback(
+    (items: BatchStagedItem[], pendingTempId: string | null) => {
+      void saveStagedQueue(items, pendingTempId).then(
+        () => {
+          if (mountedRef.current) setQueueStorageError("");
+        },
+        (err: unknown) => {
+          console.error("Failed to persist staged covers in this browser:", err);
+          if (mountedRef.current) {
+            setQueueStorageError(
+              "Staged covers could not be saved in this browser. Keep this page open or resolve the storage issue before reloading.",
+            );
+          }
+        },
+      );
+    },
+    [],
+  );
+
   useEffect(() => {
     audioRef.current = audioEnabled;
   }, [audioEnabled]);
@@ -203,15 +234,17 @@ export function BatchScannerView({
 
   useEffect(() => {
     let active = true;
-    api.getOcrConfig().then(
+    api.getEngineConfig().then(
       (config) => {
-        if (active && Number.isInteger(config.maxConcurrency) && config.maxConcurrency > 0) {
-          setOcrConcurrency(config.maxConcurrency);
+        if (!active) return;
+        setOcrConfig(config);
+        if (Number.isInteger(config.concurrency) && config.concurrency > 0) {
+          setOcrConcurrency(config.concurrency);
         }
       },
       (err: unknown) => {
         console.error(
-          "Failed to load OCR concurrency settings; using one worker:",
+          "Failed to load engine concurrency settings; using one worker:",
           err,
         );
       },
@@ -221,14 +254,38 @@ export function BatchScannerView({
     };
   }, []);
 
+  // Load the models into memory before the first cover so a cold start does not
+  // look like a failed scan. On CPU this is the single biggest wait of a shift.
+  const preloadOcrModel = useCallback(async () => {
+    setWarmupState("loading");
+    setWarmupMessage("Loading the recognition models on the engine host...");
+    try {
+      const result = await api.warmEngine();
+      if (!mountedRef.current) return;
+      setWarmupState("ready");
+      setWarmupMessage(
+        `Engine is loaded (${(result.ms / 1000).toFixed(1)}s) and ready for fast scans.`,
+      );
+    } catch (err) {
+      console.error("Failed to preload the engine:", err);
+      if (!mountedRef.current) return;
+      setWarmupState("error");
+      setWarmupMessage(
+        err instanceof Error ? err.message : "Unable to preload the engine.",
+      );
+    }
+  }, []);
+
   // Single entry point for every queue change: updates the ref synchronously, then React state.
   const updateQueue = useCallback(
     (fn: (prev: BatchStagedItem[]) => BatchStagedItem[]) => {
+      if (!mountedRef.current) return;
       const next = fn(queueRef.current);
       queueRef.current = next;
       setQueue(next);
+      persistQueue(next, pendingQrTempIdRef.current);
     },
-    [],
+    [persistQueue],
   );
 
   // Single entry point for the active shelf: ref first (sync), then state.
@@ -240,6 +297,45 @@ export function BatchScannerView({
   const setPendingQr = useCallback((tempId: string | null) => {
     pendingQrTempIdRef.current = tempId;
     setPendingQrTempId(tempId);
+    persistQueue(queueRef.current, tempId);
+  }, [persistQueue]);
+
+  useEffect(() => {
+    let active = true;
+    loadStagedQueue()
+      .then(({ items, pendingQrTempId: restoredPendingQrTempId }) => {
+        if (!active) return;
+        const restoredPendingItem = restoredPendingQrTempId
+          ? items.find((item) => item.tempId === restoredPendingQrTempId)
+          : undefined;
+        const pendingTempId =
+          restoredPendingItem?.qrDetected === false
+            ? restoredPendingQrTempId
+            : null;
+        queueRef.current = items;
+        setQueue(items);
+        pendingQrTempIdRef.current = pendingTempId;
+        setPendingQrTempId(pendingTempId);
+        if (pendingTempId) {
+          phaseRef.current = "awaiting_qr";
+          setShutterPhase("awaiting_qr");
+        }
+      })
+      .catch((err: unknown) => {
+        console.error("Failed to restore staged covers from this browser:", err);
+        if (active) {
+          setQueueStorageError(
+            "Previously staged covers could not be restored from this browser's storage.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setQueueHydrated(true);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -405,6 +501,8 @@ export function BatchScannerView({
       rawCoverText: "",
       confidence: "medium",
       confidenceReason: "",
+      metadata: {},
+      metadataSchema: [],
       categoryId: null,
       locationId:
         defaultLocRef.current === "" ? null : Number(defaultLocRef.current),
@@ -545,7 +643,7 @@ export function BatchScannerView({
           flashNotice(
             parsed.kind === "shelf"
               ? "That is a shelf QR. Scan the binder sticker for this cover."
-              : "QR detected, but it is not a Dolku Track binder sticker.",
+              : "QR detected, but it is not a DocClassifier binder sticker.",
           );
         }
         return;
@@ -901,6 +999,20 @@ export function BatchScannerView({
                     rawCoverText: res.rawCoverText,
                     confidence: res.confidence,
                     confidenceReason: res.confidenceReason,
+                    documentType: res.documentType,
+                    schemaVersion: res.schemaVersion,
+                    metadata: res.metadata ?? {},
+                    metadataSchema: res.metadataSchema ?? [],
+                    typeConfidence: res.typeConfidence ?? 0,
+                    // Everything the engine can tell the clerk about its own
+                    // read travels with the item, so the review panel never has
+                    // to ask for it again.
+                    reviewReasons: res.reviewReasons ?? [],
+                    fieldEvidence: res.fieldEvidence ?? {},
+                    fieldScores: res.fieldScores ?? {},
+                    lines: res.lines ?? [],
+                    engine: res.engine,
+                    engineRunId: res.engineRunId,
                     categoryId: res.matchedCategoryId ?? q.categoryId,
                   }
                 : q,
@@ -1047,7 +1159,10 @@ export function BatchScannerView({
     if (item.duplicateWarning) return true;
     if (hasUnacknowledgedMetaDup(item)) return true;
     if (item.qrDetected === false) return true;
-    if (item.ocrState === "ready" && item.confidence !== "high") return true;
+    // A cover is an exception when the engine says something is outstanding,
+    // not when a bare confidence score falls below a cap.
+    if (item.ocrState === "ready" && (item.reviewReasons?.length ?? 0) > 0)
+      return true;
     return false;
   };
 
@@ -1158,6 +1273,15 @@ export function BatchScannerView({
       return;
     }
     if (itemsToCommit.length === 0) return;
+    const incompleteMetadata = itemsToCommit.flatMap((item) =>
+      (item.metadataSchema ?? [])
+        .filter((field) => field.required && !item.metadata?.[field.key]?.trim())
+        .map((field) => `${item.fileName}: ${field.label}`),
+    );
+    if (incompleteMetadata.length > 0) {
+      flashNotice(`Complete required metadata before indexing: ${incompleteMetadata.slice(0, 3).join("; ")}.`);
+      return;
+    }
     setCommitting(true);
     setCommitError("");
     try {
@@ -1178,6 +1302,13 @@ export function BatchScannerView({
           notes: item.notes,
           preAssignedBinderCode: item.preAssignedBinderCode,
           preAssignedQrToken: item.preAssignedQrToken,
+          ...(item.documentType && item.schemaVersion
+            ? {
+                documentType: item.documentType,
+                schemaVersion: item.schemaVersion,
+                metadata: item.metadata ?? {},
+              }
+            : {}),
         })),
         operatorName,
       );
@@ -1240,8 +1371,32 @@ export function BatchScannerView({
     }
   })();
 
+  if (!queueHydrated) {
+    return (
+      <div
+        className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600"
+        role="status"
+      >
+        Restoring staged covers...
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+      {queueStorageError ? (
+        <div
+          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
+          role="alert"
+        >
+          {queueStorageError}
+        </div>
+      ) : (
+        <p className="text-[11px] text-slate-500">
+          Staged covers are saved in this browser and restored after reload.
+        </p>
+      )}
+
       {/* Mode Switcher Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="space-y-0.5">
@@ -1289,6 +1444,32 @@ export function BatchScannerView({
             <span className="sm:hidden">Bulk Upload</span>
             <span className="hidden sm:inline">Standard Bulk Upload</span>
           </button>
+        </div>
+
+        <div className="flex w-full flex-col gap-1 sm:w-auto">
+          <button
+            type="button"
+            onClick={() => void preloadOcrModel()}
+            disabled={warmupState === "loading"}
+            className="min-h-11 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:text-slate-400"
+          >
+            {warmupState === "loading"
+              ? "Preloading OCR model..."
+              : warmupState === "ready"
+                ? "OCR model ready"
+                : warmupState === "error"
+                  ? "Retry model preload"
+                  : "Preload OCR model"}
+          </button>
+          <p
+            className="text-[11px] leading-snug text-slate-500 sm:max-w-56"
+            aria-live="polite"
+          >
+            {warmupMessage ||
+              (ocrConfig
+                ? `Engine: ${ocrConfig.engine} (${ocrConfig.device.toUpperCase()}) · ${ocrConfig.maxDimension}px`
+                : "Checking engine configuration...")}
+          </p>
         </div>
       </div>
 
@@ -2218,6 +2399,8 @@ export function BatchScannerView({
                         </div>
                       )}
 
+                    <ReviewLinePanel item={item} />
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                       <div className="sm:col-span-2">
                         <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
@@ -2332,6 +2515,54 @@ export function BatchScannerView({
                           className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg"
                         />
                       </div>
+                      {(item.metadataSchema ?? []).map((field) => (
+                        <div key={field.key}>
+                          <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
+                            {field.label}{field.required ? " *" : ""}
+                          </label>
+                          {field.type === "select" || field.type === "boolean" ? (
+                            <select
+                              value={item.metadata?.[field.key] ?? ""}
+                              onChange={(event) =>
+                                updateItem(item.tempId, {
+                                  metadata: {
+                                    ...item.metadata,
+                                    [field.key]: event.target.value,
+                                  },
+                                })
+                              }
+                              className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg bg-white"
+                            >
+                              <option value="">Not specified</option>
+                              {(field.type === "boolean"
+                                ? ["Yes", "No"]
+                                : field.options
+                              ).map((option) => (
+                                <option key={option} value={option}>{option}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type={field.type === "number" ? "number" : "text"}
+                              value={item.metadata?.[field.key] ?? ""}
+                              onChange={(event) =>
+                                updateItem(item.tempId, {
+                                  metadata: {
+                                    ...item.metadata,
+                                    [field.key]: event.target.value,
+                                  },
+                                })
+                              }
+                              className="w-full min-h-11 px-3 text-sm border border-slate-200 rounded-lg"
+                            />
+                          )}
+                          {field.helpText && (
+                            <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
+                              {field.helpText}
+                            </p>
+                          )}
+                        </div>
+                      ))}
                       <div>
                         <label className="block text-[11px] font-medium text-slate-500 mb-0.5">
                           Pre-Printed Sticker ID

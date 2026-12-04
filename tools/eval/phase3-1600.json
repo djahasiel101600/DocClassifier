@@ -1,0 +1,879 @@
+{
+  "engine": {
+    "name": "paddleocr",
+    "version": "3.3.3",
+    "models": [
+      "PP-OCRv5_mobile_det",
+      "PP-OCRv5_mobile_rec"
+    ],
+    "device": "cpu"
+  },
+  "rows": [
+    {
+      "cover": "CONSTRUCTION_PROJECT/proj-002.jpg",
+      "seconds": 20.84,
+      "documentType": "CONSTRUCTION_PROJECT",
+      "confidence": "medium",
+      "fields": {
+        "title": "SAN JOSE CIS",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "CALAMITY REPAIR-SAN JOSE CIS-2023-DI-ASDI-IMO",
+        "dateCoverage": "",
+        "volumeInfo": "BND-0004"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "medium",
+        "unitCode": "high",
+        "seriesCode": "medium",
+        "dateCoverage": "",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "CONSTRUCTION_PROJECT/proj-003.jpg",
+      "seconds": 27.0,
+      "documentType": "CONSTRUCTION_PROJECT",
+      "confidence": "low",
+      "fields": {
+        "title": "SAN ROQUE PUMP IRRIGATION PROJECT",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "EGPIP-SAN ROQUE PIP-2023-DI-ASDI-IMO-R",
+        "dateCoverage": "",
+        "volumeInfo": "COA"
+      },
+      "reviewReasons": [
+        "volume_stamp_incomplete:ORIGINAL",
+        "spacing_uncertain:seriesCode",
+        "low_confidence:seriesCode"
+      ],
+      "fieldScores": {
+        "title": "medium",
+        "unitCode": "high",
+        "seriesCode": "low",
+        "dateCoverage": "",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "CONSTRUCTION_PROJECT/proj-004.jpg",
+      "seconds": 22.33,
+      "documentType": "CONSTRUCTION_PROJECT",
+      "confidence": "low",
+      "fields": {
+        "title": "ROSITA CIS",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "RESTO-ROSITA CIS-2023-DI-ASDI-IMO",
+        "dateCoverage": "",
+        "volumeInfo": "BND-0007"
+      },
+      "reviewReasons": [
+        "spacing_uncertain:title",
+        "spacing_uncertain:seriesCode",
+        "low_confidence:title",
+        "low_confidence:seriesCode"
+      ],
+      "fieldScores": {
+        "title": "low",
+        "unitCode": "high",
+        "seriesCode": "low",
+        "dateCoverage": "",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "CONSTRUCTION_PROJECT/proj-005.jpg",
+      "seconds": 21.2,
+      "documentType": "CONSTRUCTION_PROJECT",
+      "confidence": "low",
+      "fields": {
+        "title": "CAGNIOG CIS",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "REPAIR-CAGNIOG CIS-2025-DI-ASDI-IMO",
+        "dateCoverage": "",
+        "volumeInfo": "BND-0006"
+      },
+      "reviewReasons": [
+        "spacing_uncertain:title",
+        "spacing_uncertain:seriesCode",
+        "low_confidence:title",
+        "low_confidence:seriesCode"
+      ],
+      "fieldScores": {
+        "title": "low",
+        "unitCode": "high",
+        "seriesCode": "low",
+        "dateCoverage": "",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "EQUIPMENT_MONTHLY/emr-001.jpg",
+      "seconds": 20.42,
+      "documentType": "EQUIPMENT_MONTHLY",
+      "confidence": "medium",
+      "fields": {
+        "title": "Equipment Monthly Report",
+        "unitCode": "",
+        "seriesCode": "",
+        "dateCoverage": "August, 2026",
+        "volumeInfo": ""
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "",
+        "seriesCode": "",
+        "dateCoverage": "high",
+        "volumeInfo": ""
+      }
+    },
+    {
+      "cover": "FUEL_TRIP_TICKET/ftp-001.jpg",
+      "seconds": 24.14,
+      "documentType": "FUEL_TRIP_TICKET",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Fuel Consumption and Driver's Trip Tickets",
+        "unitCode": "NIA SDN",
+        "seriesCode": "",
+        "dateCoverage": "August, 2026",
+        "volumeInfo": "FILE: COA"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "medium",
+        "seriesCode": "",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/asdi-radai-001.jpg",
+      "seconds": 16.31,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 COB",
+        "dateCoverage": "",
+        "volumeInfo": "BND-0018 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/asdi-radai-002.jpg",
+      "seconds": 15.03,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "January 1-15, 2026",
+        "volumeInfo": "BND-0016 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/asdi-radai-003.jpg",
+      "seconds": 18.4,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "August 16-31, 2025",
+        "volumeInfo": "BND-0021 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/asdi-radai-004.jpg",
+      "seconds": 20.24,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "January 16-31, 2026",
+        "volumeInfo": "BND-0020 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/sdn-radai-001.jpg",
+      "seconds": 22.8,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "February 1-28, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/sdn-radai-002.jpg",
+      "seconds": 23.28,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "May 1-31, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/sdn-radai-003.jpg",
+      "seconds": 22.11,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "May 1-31, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/sdn-radai-004.jpg",
+      "seconds": 21.02,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "April 1-30, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/sdn-radai-005.jpg",
+      "seconds": 22.03,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "March 1-31, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/sdn-radai-006.jpg",
+      "seconds": 21.99,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "April 1-30, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/sdn-radai-007.jpg",
+      "seconds": 22.62,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "March 1-31, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_ADA/sdn-radai-008.jpg",
+      "seconds": 20.19,
+      "documentType": "REPORT_ADA",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Advice to Debit Account Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "April 1-30, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/asdi-rci-001.jpg",
+      "seconds": 32.27,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 CARP IC",
+        "dateCoverage": "January 1-31, 2026",
+        "volumeInfo": "BND-0001 | COA COPY | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/asdi-rci-002.jpg",
+      "seconds": 25.67,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 COB",
+        "dateCoverage": "June 1-15, 2026",
+        "volumeInfo": "FILE: 2 | BND-0022 | CHECK #1318693-1318742 | COA COPY | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/asdi-rci-003.jpg",
+      "seconds": 21.1,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 COB",
+        "dateCoverage": "October 16-31, 2026",
+        "volumeInfo": "CHECK #1398165-1398205 | COA COPY | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/asdi-rci-004.jpg",
+      "seconds": 23.17,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "October 16-31, 2026",
+        "volumeInfo": "CHECK #3274782-3274822 | COA COPY | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/asdi-rci-005.jpg",
+      "seconds": 24.08,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 COB",
+        "dateCoverage": "June 16-31, 2026",
+        "volumeInfo": "BND-0023 | CHECK #1318743-1318792 | COA COPY | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/asdi-rci-006.jpg",
+      "seconds": 23.7,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 CARP IC",
+        "dateCoverage": "January 1-31, 2026",
+        "volumeInfo": "BND-0001 | COA COPY | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/asdi-rci-007.jpg",
+      "seconds": 28.31,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 CARP IC",
+        "dateCoverage": "February 1-28, 2026",
+        "volumeInfo": "BND-0024 | CHECK #2947301-2947302 | COA COPY | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/asdi-rci-008.jpg",
+      "seconds": 22.61,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "501 COB",
+        "dateCoverage": "September 1-15, 2026",
+        "volumeInfo": "FILE: 2 | CHECK #1319010-1319062 | COA COPY | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/sdn-rci-001.jpg",
+      "seconds": 22.95,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "February 1-28, 2026",
+        "volumeInfo": "BND-0008 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/sdn-rci-002.jpg",
+      "seconds": 27.3,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "February 1-28, 2026",
+        "volumeInfo": "BND-0010 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/sdn-rci-003.jpg",
+      "seconds": 22.91,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "February 1-28, 2026",
+        "volumeInfo": "BND-0012 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/sdn-rci-004.jpg",
+      "seconds": 22.09,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "March 1-31, 2026",
+        "volumeInfo": "BND-0009 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/sdn-rci-005.jpg",
+      "seconds": 24.92,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "May 1-31, 2026",
+        "volumeInfo": "BND-0015 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/sdn-rci-006.jpg",
+      "seconds": 23.86,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "March 1-31, 2026",
+        "volumeInfo": "BND-0011 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/sdn-rci-007.jpg",
+      "seconds": 18.99,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "April 1-30, 2026",
+        "volumeInfo": "BND-0014 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_CHECK_ISSUED/sdn-rci-008.jpg",
+      "seconds": 27.66,
+      "documentType": "REPORT_CHECK_ISSUED",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Check Issued",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 LFPS",
+        "dateCoverage": "April 1-30, 2026",
+        "volumeInfo": "BND-0013 | COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "REPORT_LIQUIDATION/rl-001.jpg",
+      "seconds": 20.02,
+      "documentType": "REPORT_LIQUIDATION",
+      "confidence": "medium",
+      "fields": {
+        "title": "Report of Liquidation",
+        "unitCode": "NIA SDN",
+        "seriesCode": "501 CARP IC",
+        "dateCoverage": "September 1-30, 2026",
+        "volumeInfo": "COA | ORIGINAL"
+      },
+      "reviewReasons": [],
+      "fieldScores": {
+        "title": "high",
+        "unitCode": "high",
+        "seriesCode": "high",
+        "dateCoverage": "high",
+        "volumeInfo": "medium"
+      }
+    },
+    {
+      "cover": "CONSTRUCTION_PROJECT/proj-001.jpg",
+      "seconds": 32.69,
+      "documentType": "CONSTRUCTION_PROJECT",
+      "confidence": "low",
+      "fields": {
+        "title": "SAN VICENTE PUMP IRRIGATION PROJECT",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "EGPIP-SAN VICENTE PIP-2023-DI-ASDI-IM0-R",
+        "dateCoverage": "",
+        "volumeInfo": "COA"
+      },
+      "reviewReasons": [
+        "volume_stamp_incomplete:ORIGINAL",
+        "spacing_uncertain:title",
+        "spacing_uncertain:seriesCode",
+        "low_confidence:title",
+        "low_confidence:seriesCode"
+      ],
+      "fieldScores": {
+        "title": "low",
+        "unitCode": "high",
+        "seriesCode": "low",
+        "dateCoverage": "",
+        "volumeInfo": "medium"
+      }
+    }
+  ],
+  "summary": {
+    "covers": 36,
+    "typeAgreement": "36/36",
+    "fields": {
+      "title": {
+        "correct": 36,
+        "of": 36,
+        "rate": 1.0
+      },
+      "unitCode": {
+        "correct": 33,
+        "of": 34,
+        "rate": 0.971
+      },
+      "seriesCode": {
+        "correct": 33,
+        "of": 34,
+        "rate": 0.971
+      },
+      "dateCoverage": {
+        "correct": 29,
+        "of": 31,
+        "rate": 0.935
+      },
+      "volumeInfo": {
+        "correct": 0,
+        "of": 5,
+        "rate": 0.0
+      }
+    },
+    "silentWrong": [
+      {
+        "cover": "REPORT_ADA/asdi-radai-001.jpg",
+        "field": "dateCoverage",
+        "want": "January 16-31, 2026",
+        "got": ""
+      },
+      {
+        "cover": "REPORT_ADA/asdi-radai-001.jpg",
+        "field": "volumeInfo",
+        "want": "COA | ORIGINAL",
+        "got": "BND-0018 | COA | ORIGINAL"
+      },
+      {
+        "cover": "REPORT_ADA/asdi-radai-002.jpg",
+        "field": "volumeInfo",
+        "want": "COA | ORIGINAL",
+        "got": "BND-0016 | COA | ORIGINAL"
+      },
+      {
+        "cover": "REPORT_ADA/asdi-radai-003.jpg",
+        "field": "dateCoverage",
+        "want": "August 16-31, 2026",
+        "got": "August 16-31, 2025"
+      },
+      {
+        "cover": "REPORT_ADA/asdi-radai-003.jpg",
+        "field": "volumeInfo",
+        "want": "COA | ORIGINAL",
+        "got": "BND-0021 | COA | ORIGINAL"
+      },
+      {
+        "cover": "REPORT_ADA/asdi-radai-004.jpg",
+        "field": "volumeInfo",
+        "want": "COA | ORIGINAL",
+        "got": "BND-0020 | COA | ORIGINAL"
+      },
+      {
+        "cover": "REPORT_CHECK_ISSUED/asdi-rci-002.jpg",
+        "field": "volumeInfo",
+        "want": "FILE: 2",
+        "got": "FILE: 2 | BND-0022 | CHECK #1318693-1318742 | COA COPY | ORIGINAL"
+      },
+      {
+        "cover": "REPORT_CHECK_ISSUED/asdi-rci-004.jpg",
+        "field": "unitCode",
+        "want": "ASDI IMO",
+        "got": ""
+      }
+    ],
+    "flags": {
+      "raised": 16,
+      "spurious": 12
+    },
+    "seconds": {
+      "median": 22.62,
+      "max": 32.69
+    },
+    "volumeInfoGate": "pending gold"
+  }
+}

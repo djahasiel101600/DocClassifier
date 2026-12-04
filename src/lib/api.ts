@@ -7,18 +7,20 @@ import {
   CirculationLog,
   DuplicateMatch,
   LocationItem,
+  OcrEngineInfo,
   OcrExtractionResult,
+  OcrDocumentSchema,
   ReportsSummary,
   ReservedSticker,
 } from '../types';
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    ...options,
     headers: {
       'Content-Type': 'application/json',
       ...(options?.headers || {}),
     },
-    ...options,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -38,15 +40,122 @@ export interface BinderQueryParams {
   sortDir?: 'asc' | 'desc';
 }
 
-export interface OcrConfig {
-  provider: 'openrouter' | 'ollama';
-  maxConcurrency: number;
+// What the scanner is talking to. Reported from configuration, not probed, so
+// the header renders before the model is loaded.
+export interface EngineConfig {
+  engine: string;
+  device: string;
+  maxDimension: number;
+  models: string[];
+  concurrency: number;
   timeoutMs: number;
 }
 
+export interface EngineWarmupResult {
+  loaded: boolean;
+  ms: number;
+  engine?: OcrEngineInfo;
+}
+
+export interface EngineCorpusSummary {
+  datasetPath: string;
+  documents: number;
+  classes: number;
+  perClass: Record<string, number>;
+  corrections: number;
+  correctionsPending: number;
+}
+
+export interface EngineTrainingResult {
+  documents: number;
+  classes: number;
+  perClass: Record<string, number>;
+  corrections: number;
+  validation: {
+    accuracy: number;
+    macroF1: number;
+  };
+  datasetPath: string;
+  artifacts: string[];
+}
+
+export interface LexiconRebuildResult {
+  words: number;
+  added: string[];
+  previousWords: number;
+  lexiconPath: string;
+}
+
+export type CorrectableField =
+  | 'title'
+  | 'unitCode'
+  | 'seriesCode'
+  | 'dateCoverage'
+  | 'volumeInfo';
+
 export const api = {
-  getOcrConfig(): Promise<OcrConfig> {
-    return request<OcrConfig>('/api/ocr/config');
+  getEngineConfig(): Promise<EngineConfig> {
+    return request<EngineConfig>('/api/engine/config');
+  },
+
+  warmEngine(): Promise<EngineWarmupResult> {
+    return request<EngineWarmupResult>('/api/engine/warmup', { method: 'POST' });
+  },
+
+  getEngineCorpus(): Promise<EngineCorpusSummary> {
+    return request<EngineCorpusSummary>('/api/engine/corpus');
+  },
+
+  rebuildLexicon(token: string): Promise<LexiconRebuildResult> {
+    return request<LexiconRebuildResult>('/api/engine/lexicon', {
+      method: 'POST',
+      headers: { 'x-training-token': token },
+    });
+  },
+
+  // Records what the engine read against what a clerk says is right. This is the
+  // whole learning loop, so it is a first-class call rather than a side effect
+  // of a generic update.
+  submitFieldCorrection(
+    binderId: number,
+    corrections: Array<{ field: CorrectableField; correctedValue: string }>,
+    operatorName: string,
+  ): Promise<{ corrections: number; binder: Binder }> {
+    return request<{ corrections: number; binder: Binder }>(
+      `/api/binders/${binderId}/correction`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ corrections, operatorName }),
+      },
+    );
+  },
+
+  getOcrDocumentSchemas(): Promise<OcrDocumentSchema[]> {
+    return request<{ schemas: OcrDocumentSchema[] }>('/api/ocr/schemas').then(
+      (result) => result.schemas,
+    );
+  },
+
+  saveOcrDocumentSchema(
+    schema: Pick<OcrDocumentSchema, 'documentType' | 'displayName' | 'description' | 'detectionKeywords' | 'fields'>,
+    token: string,
+    create: boolean,
+  ): Promise<OcrDocumentSchema> {
+    const url = create
+      ? '/api/ocr/schemas'
+      : `/api/ocr/schemas/${encodeURIComponent(schema.documentType)}`;
+    return request<OcrDocumentSchema>(url, {
+      method: create ? 'POST' : 'PUT',
+      headers: { 'x-training-token': token },
+      body: JSON.stringify(schema),
+    });
+  },
+
+  trainOcrClassifier(token: string): Promise<EngineTrainingResult> {
+    return request<EngineTrainingResult>('/api/engine/train', {
+      method: 'POST',
+      headers: { 'x-training-token': token },
+    });
   },
 
   getBinders(params: BinderQueryParams = {}): Promise<Binder[]> {
@@ -74,7 +183,7 @@ export const api = {
   },
 
   extractCoverOcr(imageBase64: string, mimeType: string): Promise<OcrExtractionResult> {
-    return request<OcrExtractionResult>('/api/ocr/cover', {
+    return request<OcrExtractionResult>('/api/engine/process', {
       method: 'POST',
       body: JSON.stringify({ imageBase64, mimeType }),
     });
@@ -126,6 +235,9 @@ export const api = {
       notes: string;
       preAssignedBinderCode?: string;
       preAssignedQrToken?: string;
+      documentType?: string;
+      schemaVersion?: number;
+      metadata?: Record<string, string>;
     }>,
     operatorName: string
   ): Promise<{ count: number; binders: Binder[] }> {
@@ -146,6 +258,7 @@ export const api = {
       categoryId: number | null;
       homeLocationId: number | null;
       notes: string | null;
+      metadata: Record<string, string>;
     }>
   ): Promise<Binder> {
     return request<Binder>(`/api/binders/${id}`, {

@@ -4,13 +4,14 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { up as initialSchema } from './migrations/001-initial-schema.ts';
+import { up as ocrDocumentSchemasMigration } from './migrations/002-ocr-document-schemas.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const dataDir = path.resolve(__dirname, 'data');
 const dbPath = process.env.DB_PATH
   ? path.resolve(process.env.DB_PATH)
-  : path.resolve(dataDir, 'dolku-track.db');
+  : path.resolve(dataDir, 'docclassifier.db');
 
 fs.mkdirSync(dataDir, { recursive: true });
 const db = new Database(dbPath);
@@ -26,6 +27,7 @@ db.exec(`
 
 const migrations: Array<{ id: string; up: (database: Database.Database) => void }> = [
   { id: '001-initial-schema', up: initialSchema },
+  { id: '002-ocr-document-schemas', up: ocrDocumentSchemasMigration },
 ];
 
 const apply = db.transaction(() => {
@@ -39,4 +41,4 @@ const apply = db.transaction(() => {
 
 apply();
 db.close();
-console.log(`Dolku Track database migrated: ${dbPath}`);
+console.log(`DocClassifier database migrated: ${dbPath}`);

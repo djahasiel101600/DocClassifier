@@ -1,0 +1,81 @@
+{
+  "engine": {
+    "name": "paddleocr",
+    "version": "3.3.3",
+    "models": [
+      "PP-OCRv5_mobile_det",
+      "PP-OCRv5_mobile_rec"
+    ],
+    "device": "cpu"
+  },
+  "rows": [
+    {
+      "cover": "CONSTRUCTION_PROJECT/proj-001.jpg",
+      "seconds": 53.33,
+      "documentType": "CONSTRUCTION_PROJECT",
+      "confidence": "low",
+      "fields": {
+        "title": "SAN VICENTE PUMP IRRIGATION PROJECT",
+        "unitCode": "ASDI IMO",
+        "seriesCode": "EGPIP-SAN VICENTE PIP-2023-DI-ASDI-IM0-R",
+        "dateCoverage": "",
+        "volumeInfo": "COA"
+      },
+      "reviewReasons": [
+        "volume_stamp_incomplete:ORIGINAL",
+        "spacing_uncertain:title",
+        "spacing_uncertain:seriesCode",
+        "low_confidence:title",
+        "low_confidence:seriesCode"
+      ],
+      "fieldScores": {
+        "title": "low",
+        "unitCode": "high",
+        "seriesCode": "low",
+        "dateCoverage": "",
+        "volumeInfo": "medium"
+      }
+    }
+  ],
+  "summary": {
+    "covers": 1,
+    "typeAgreement": "1/1",
+    "fields": {
+      "title": {
+        "correct": 1,
+        "of": 1,
+        "rate": 1.0
+      },
+      "unitCode": {
+        "correct": 1,
+        "of": 1,
+        "rate": 1.0
+      },
+      "seriesCode": {
+        "correct": 0,
+        "of": 1,
+        "rate": 0.0
+      },
+      "dateCoverage": {
+        "correct": 0,
+        "of": 0,
+        "rate": null
+      },
+      "volumeInfo": {
+        "correct": 0,
+        "of": 0,
+        "rate": null
+      }
+    },
+    "silentWrong": [],
+    "flags": {
+      "raised": 5,
+      "spurious": 2
+    },
+    "seconds": {
+      "median": 53.33,
+      "max": 53.33
+    },
+    "volumeInfoGate": "pending gold"
+  }
+}

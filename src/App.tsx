@@ -15,10 +15,12 @@ import { CirculationView } from './components/CirculationView';
 import { AuditsView } from './components/AuditsView';
 import { QrLabelsView } from './components/QrLabelsView';
 import { ReportsView } from './components/ReportsView';
+import { EngineView } from './components/EngineView';
 
 const VIEW_TITLES: Record<NavSection, string> = {
   binders: 'All Binders',
   'batch-scanner': 'Batch Cover OCR',
+  'ocr-training': 'Engine & Learning',
   'qr-scanner': 'QR Desk Scanner',
   locations: 'Cabinets & Shelves',
   categories: 'Categories & Rules',
@@ -66,7 +68,7 @@ export default function App() {
       setAllBinders(unfiltered);
       setLoadError('');
     } catch (err: unknown) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to reach Dolku Track server.');
+      setLoadError(err instanceof Error ? err.message : 'Unable to reach DocClassifier server.');
     }
   }, []);
 
@@ -250,6 +252,8 @@ export default function App() {
                 }}
               />
             )}
+
+            {activeView === 'ocr-training' && <EngineView />}
 
             {activeView === 'qr-scanner' && (
               <QrScannerView locations={locations} onRefresh={refreshAll} />

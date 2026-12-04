@@ -1,6 +1,7 @@
 import {
   Archive,
   BarChart3,
+  BookOpen,
   CheckSquare,
   Clock,
   FolderTree,
@@ -15,6 +16,7 @@ import {
 export type NavSection =
   | 'binders'
   | 'batch-scanner'
+  | 'ocr-training'
   | 'qr-scanner'
   | 'locations'
   | 'categories'
@@ -58,6 +60,7 @@ export function Sidebar({
       items: [
         { id: 'binders', label: 'All Binders', icon: Archive, count: totalBinders },
         { id: 'batch-scanner', label: 'Batch Cover OCR', icon: ScanLine },
+        { id: 'ocr-training', label: 'OCR Training', icon: BookOpen },
         { id: 'qr-scanner', label: 'QR Desk Scanner', icon: QrCode },
       ],
     },
@@ -97,7 +100,7 @@ export function Sidebar({
             <Archive className="w-4 h-4" />
           </div>
           <span className="font-display font-bold text-base tracking-tight text-slate-900 whitespace-nowrap">
-            Dolku Track
+            DocClassifier
           </span>
         </button>
         <button

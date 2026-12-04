@@ -9,8 +9,14 @@ data
 .pytest_cache
 __pycache__
 *.py[cod]
-/src/dataset
-/src/classifier/artifacts
+tsconfig.tsbuildinfo
+samples
+tools
+# The corpus is bind-mounted at runtime; the corrections log is user data.
+dataset
+engine/tests
+src/dataset
+src/classifier/artifacts
 .env
 .env.*
 !.env.example

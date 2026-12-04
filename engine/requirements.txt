@@ -1,0 +1,28 @@
+# DocClassifier extraction engine.
+#
+# PaddlePaddle CPU build + PaddleOCR 3.x (PP-OCRv5). This is the only heavy
+# dependency in the project; it exists so the pipeline has no LLM in it.
+# On Linux, install paddlepaddle from the CPU index if the default wheel pulls
+# CUDA libraries: pip install paddlepaddle --index-url https://www.paddlepaddle.org.cn/packages/stable/cpu/
+paddlepaddle>=3.3,<4
+# Pinned to the 3.3 line deliberately. An unpinned install resolves paddleocr
+# 3.8 / paddlex 3.8, a pair that is not exercised here; 3.3.3 is the combination
+# verified against the covers on CPU (see the ENGINE_MKLDNN note in
+# paddle_engine.py for the one setting that pair needs on Windows).
+paddleocr>=3.3,<3.4
+
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+python-multipart>=0.0.9
+python-dotenv>=1
+pydantic>=2,<3
+
+# Image handling and the optional trained classifier.
+#
+# No opencv line here on purpose: the Paddle stack already installs
+# opencv-contrib-python, and adding opencv-python-headless alongside it puts two
+# different OpenCV builds in the same cv2 directory, which crashes the
+# interpreter with an access violation rather than a Python exception.
+pillow>=10
+numpy>=2
+scikit-learn>=1.5,<2

@@ -40,6 +40,10 @@ export interface Binder {
   seriesCode: string | null;
   dateCoverage: string | null;
   volumeInfo: string | null;
+  documentType: string | null;
+  schemaVersion: number | null;
+  metadata: Record<string, string>;
+  metadataSchema: OcrMetadataField[];
   ocrRawText: string | null;
   coverImageUrl: string | null;
   categoryId: number | null;
@@ -61,6 +65,27 @@ export interface Binder {
   updatedAt: string;
 }
 
+export type OcrMetadataFieldType = 'text' | 'date' | 'number' | 'boolean' | 'select';
+
+export interface OcrMetadataField {
+  key: string;
+  label: string;
+  type: OcrMetadataFieldType;
+  required: boolean;
+  helpText: string;
+  options: string[];
+}
+
+export interface OcrDocumentSchema {
+  documentType: string;
+  schemaVersion: number;
+  displayName: string;
+  description: string;
+  detectionKeywords: string[];
+  fields: OcrMetadataField[];
+  builtIn: boolean;
+}
+
 export interface CirculationLog {
   id: number;
   binderId: number;
@@ -78,6 +103,38 @@ export interface CirculationLog {
   createdAt: string;
 }
 
+// One recognised text line, kept so the review panel can show the clerk what
+// the engine actually read and where it read it.
+export interface OcrLine {
+  id: number;
+  text: string;
+  score: number;
+  box: [number, number, number, number] | number[][];
+  rotation: number;
+}
+
+// What produced the read. There is no provider choice any more, so this is
+// descriptive rather than configurable.
+export interface OcrEngineInfo {
+  name: string;
+  version: string;
+  models: string[];
+  device: string;
+  ms: number;
+  pageRotation: number;
+  // Size of the image the boxes were measured against, in pixels. The review
+  // panel needs these to turn box coordinates into percentages.
+  width: number;
+  height: number;
+}
+
+// Where a field value came from: the lines it was read on and the rule that
+// claimed it.
+export interface OcrFieldEvidence {
+  lineIds: number[];
+  rule: string;
+}
+
 export interface OcrExtractionResult {
   title: string;
   unitCode: string;
@@ -89,6 +146,19 @@ export interface OcrExtractionResult {
   rawCoverText: string;
   confidence: 'high' | 'medium' | 'low';
   confidenceReason: string;
+  documentType?: string;
+  schemaVersion?: number;
+  typeConfidence?: number;
+  metadata?: Record<string, string>;
+  metadataSchema?: OcrMetadataField[];
+  // Why this cover needs a human. An empty list means nothing is outstanding,
+  // which is what the queue splits on instead of a bare confidence cap.
+  reviewReasons?: string[];
+  fieldEvidence?: Record<string, OcrFieldEvidence>;
+  fieldScores?: Record<string, number>;
+  lines?: OcrLine[];
+  engine?: OcrEngineInfo;
+  engineRunId?: number;
 }
 
 export interface ReservedSticker {
@@ -127,6 +197,17 @@ export interface BatchStagedItem {
   rawCoverText: string;
   confidence: 'high' | 'medium' | 'low';
   confidenceReason: string;
+  documentType?: string;
+  schemaVersion?: number;
+  typeConfidence?: number;
+  metadata?: Record<string, string>;
+  metadataSchema?: OcrMetadataField[];
+  reviewReasons?: string[];
+  fieldEvidence?: Record<string, OcrFieldEvidence>;
+  fieldScores?: Record<string, number>;
+  lines?: OcrLine[];
+  engine?: OcrEngineInfo;
+  engineRunId?: number;
   categoryId: number | null;
   locationId: number | null;
   notes: string;

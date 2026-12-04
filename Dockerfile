@@ -22,7 +22,7 @@ FROM node:22-bookworm-slim AS runtime
 
 ENV NODE_ENV=production \
     PORT=3000 \
-    DB_PATH=/app/data/dolku-track.db
+    DB_PATH=/app/data/docclassifier.db
 
 WORKDIR /app
 

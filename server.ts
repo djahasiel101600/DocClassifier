@@ -6,36 +6,70 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { up as initialSchema } from './migrations/001-initial-schema.ts';
+import { up as ocrDocumentSchemasMigration } from './migrations/002-ocr-document-schemas.ts';
+import { up as engineRunsMigration } from './migrations/003-engine-runs.ts';
+import { up as fieldCorrectionsMigration } from './migrations/004-field-corrections.ts';
+import type { OcrMetadataField } from './src/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const DEFAULT_OCR_SERVICE_TIMEOUT_MS = 1_500_000;
-const MAX_OCR_SERVICE_TIMEOUT_MS = 3_600_000;
-const configuredOcrServiceTimeout = process.env.OCR_SERVICE_REQUEST_TIMEOUT_MS;
-const OCR_SERVICE_REQUEST_TIMEOUT_MS = configuredOcrServiceTimeout
-  ? Number(configuredOcrServiceTimeout)
-  : DEFAULT_OCR_SERVICE_TIMEOUT_MS;
+const DEFAULT_ENGINE_TIMEOUT_MS = 120_000;
+const MAX_ENGINE_TIMEOUT_MS = 600_000;
+const configuredEngineTimeout = process.env.ENGINE_REQUEST_TIMEOUT_MS;
+const ENGINE_REQUEST_TIMEOUT_MS = configuredEngineTimeout
+  ? Number(configuredEngineTimeout)
+  : DEFAULT_ENGINE_TIMEOUT_MS;
 if (
-  !Number.isSafeInteger(OCR_SERVICE_REQUEST_TIMEOUT_MS) ||
-  OCR_SERVICE_REQUEST_TIMEOUT_MS < 1_000 ||
-  OCR_SERVICE_REQUEST_TIMEOUT_MS > MAX_OCR_SERVICE_TIMEOUT_MS
+  !Number.isSafeInteger(ENGINE_REQUEST_TIMEOUT_MS) ||
+  ENGINE_REQUEST_TIMEOUT_MS < 1_000 ||
+  ENGINE_REQUEST_TIMEOUT_MS > MAX_ENGINE_TIMEOUT_MS
 ) {
   throw new Error(
-    'OCR_SERVICE_REQUEST_TIMEOUT_MS must be an integer between 1000 and 3600000.',
+    'ENGINE_REQUEST_TIMEOUT_MS must be an integer between 1000 and 600000.',
   );
 }
-const OCR_SERVICE_URL = (
-  process.env.OCR_SERVICE_URL?.trim() || 'http://127.0.0.1:8000'
+const ENGINE_URL = (
+  process.env.ENGINE_URL?.trim() || 'http://127.0.0.1:8100'
 ).replace(/\/+$/, '');
+const ENGINE_MAX_DIMENSION = readBoundedInt(process.env.ENGINE_MAX_DIMENSION, 1600, 640, 4000);
+// The PP-OCR session is not thread-safe, and this runs on one CPU box: the
+// queue drains a cover at a time unless the engine is explicitly widened.
+const ENGINE_CONCURRENCY = readBoundedInt(process.env.ENGINE_CONCURRENCY, 1, 1, 4);
+const ENGINE_DEVICE = (process.env.ENGINE_DEVICE || 'cpu').trim().toLowerCase();
+const ENGINE_DET_MODEL = (process.env.ENGINE_DET_MODEL || 'PP-OCRv5_mobile_det').trim();
+const ENGINE_REC_MODEL = (process.env.ENGINE_REC_MODEL || 'PP-OCRv5_mobile_rec').trim();
+const BUILT_IN_DOCUMENT_TYPES = new Set([
+  'REPORT_CHECK_ISSUED',
+  'REPORT_LIQUIDATION',
+  'REPORT_ADA',
+  'EQUIPMENT_MONTHLY',
+  'FUEL_TRIP_TICKET',
+  'CONSTRUCTION_PROJECT',
+]);
 const DATA_DIR = path.resolve(__dirname, 'data');
 const COVERS_DIR = path.resolve(DATA_DIR, 'covers');
+// Shared with the engine container: it trains on the same folder the API writes
+// corrections into, so a correction is visible to the next train run.
+const DATASET_DIR = process.env.DATASET_DIR
+  ? path.resolve(process.env.DATASET_DIR)
+  : path.resolve(__dirname, 'dataset');
+const CORRECTIONS_PATH = path.resolve(DATASET_DIR, 'corrections.jsonl');
 const DB_PATH = process.env.DB_PATH
   ? path.resolve(process.env.DB_PATH)
-  : path.resolve(DATA_DIR, 'dolku-track.db');
+  : path.resolve(DATA_DIR, 'docclassifier.db');
 
 fs.mkdirSync(COVERS_DIR, { recursive: true });
+fs.mkdirSync(DATASET_DIR, { recursive: true });
+
+function readBoundedInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    return fallback;
+  }
+  return value;
+}
 
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
@@ -55,6 +89,27 @@ if (!initialMigrationApplied) {
     initialSchema(db);
     db.prepare('INSERT INTO schema_migrations (id) VALUES (?)').run('001-initial-schema');
   })();
+}
+const ocrDocumentSchemasMigrationApplied = db.prepare(
+  'SELECT 1 FROM schema_migrations WHERE id = ?'
+).get('002-ocr-document-schemas');
+if (!ocrDocumentSchemasMigrationApplied) {
+  db.transaction(() => {
+    ocrDocumentSchemasMigration(db);
+    db.prepare('INSERT INTO schema_migrations (id) VALUES (?)').run('002-ocr-document-schemas');
+  })();
+}
+for (const [id, migrate] of [
+  ['003-engine-runs', engineRunsMigration],
+  ['004-field-corrections', fieldCorrectionsMigration],
+] as const) {
+  const applied = db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(id);
+  if (!applied) {
+    db.transaction(() => {
+      migrate(db);
+      db.prepare('INSERT INTO schema_migrations (id) VALUES (?)').run(id);
+    })();
+  }
 }
 
 function generateQrToken(): string {
@@ -137,6 +192,10 @@ function mapBinderRow(row: Record<string, unknown>) {
     seriesCode: row.series_code,
     dateCoverage: row.date_coverage,
     volumeInfo: row.volume_info,
+    documentType: row.document_type ?? null,
+    schemaVersion: row.schema_version ?? null,
+    metadata: parseJsonObject(row.metadata_json),
+    metadataSchema: parseJsonArray(row.metadata_schema_json),
     ocrRawText: row.ocr_raw_text,
     coverImageUrl: row.cover_image_path,
     categoryId: row.category_id,
@@ -159,6 +218,29 @@ function mapBinderRow(row: Record<string, unknown>) {
   };
 }
 
+function parseJsonObject(value: unknown): Record<string, string> {
+  if (typeof value !== 'string') return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function parseJsonArray(value: unknown): OcrMetadataField[] {
+  if (typeof value !== 'string') return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed as OcrMetadataField[] : [];
+  } catch {
+    return [];
+  }
+}
+
 const BINDER_SELECT_SQL = `
   SELECT
     b.*,
@@ -168,11 +250,15 @@ const BINDER_SELECT_SQL = `
     l.cabinet AS cabinet,
     l.shelf AS shelf,
     hl.cabinet AS home_cabinet,
-    hl.shelf AS home_shelf
+    hl.shelf AS home_shelf,
+    os.fields_json AS metadata_schema_json
   FROM binders b
   LEFT JOIN categories c ON b.category_id = c.id
   LEFT JOIN locations l ON b.location_id = l.id
   LEFT JOIN locations hl ON b.home_location_id = hl.id
+  LEFT JOIN ocr_document_schemas os
+    ON os.document_type = b.document_type
+    AND os.schema_version = b.schema_version
 `;
 
 function matchCategoryId(
@@ -197,21 +283,467 @@ function matchCategoryId(
   return matches.length === 1 ? matches[0].id : null;
 }
 
+function parseJsonStringArray(value: unknown): string[] {
+  if (typeof value !== 'string') return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+interface StoredOcrSchema {
+  document_type: string;
+  schema_version: number;
+  display_name: string;
+  description: string;
+  detection_keywords_json: string;
+  fields_json: string;
+  is_active: number;
+}
+
+function mapOcrSchema(row: StoredOcrSchema) {
+  return {
+    documentType: row.document_type,
+    schemaVersion: row.schema_version,
+    displayName: row.display_name,
+    description: row.description,
+    detectionKeywords: parseJsonStringArray(row.detection_keywords_json),
+    fields: parseJsonArray(row.fields_json),
+    builtIn: BUILT_IN_DOCUMENT_TYPES.has(row.document_type),
+  };
+}
+
+function getActiveOcrSchemas() {
+  const rows = db.prepare(`
+    SELECT document_type, schema_version, display_name, description,
+           detection_keywords_json, fields_json, is_active
+    FROM ocr_document_schemas
+    WHERE is_active = 1
+    ORDER BY display_name COLLATE NOCASE
+  `).all() as StoredOcrSchema[];
+  return rows.map(mapOcrSchema);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateOcrSchemaInput(
+  documentType: string,
+  body: unknown,
+): { displayName: string; description: string; detectionKeywords: string[]; fields: OcrMetadataField[] } {
+  if (!/^[A-Z][A-Z0-9_]{1,49}$/.test(documentType) || documentType === 'UNKNOWN') {
+    throw new Error('Document type must be an uppercase identifier with letters, numbers, or underscores.');
+  }
+  if (!isRecord(body)) throw new Error('A schema object is required.');
+  const { displayName, description, detectionKeywords, fields } = body;
+  if (typeof displayName !== 'string' || !displayName.trim() || displayName.trim().length > 100) {
+    throw new Error('Display name is required and must be 100 characters or fewer.');
+  }
+  if (typeof description !== 'string' || description.length > 500) {
+    throw new Error('Description must be 500 characters or fewer.');
+  }
+  if (
+    !Array.isArray(detectionKeywords) ||
+    detectionKeywords.length > 30 ||
+    detectionKeywords.some((keyword) =>
+      typeof keyword !== 'string' || !keyword.trim() || keyword.trim().length > 100
+    )
+  ) {
+    throw new Error('Provide up to 30 non-empty detection keywords, each no longer than 100 characters.');
+  }
+  if (!BUILT_IN_DOCUMENT_TYPES.has(documentType) && detectionKeywords.length === 0) {
+    throw new Error('Custom document types require at least one detection keyword.');
+  }
+  if (BUILT_IN_DOCUMENT_TYPES.has(documentType) && detectionKeywords.length > 0) {
+    throw new Error('Built-in document types use the existing classifier rules and do not accept keyword overrides.');
+  }
+  if (!Array.isArray(fields) || fields.length > 50) {
+    throw new Error('A document type can have up to 50 metadata fields.');
+  }
+  const allowedTypes = new Set(['text', 'date', 'number', 'boolean', 'select']);
+  const reservedKeys = new Set([
+    'title', 'unitCode', 'seriesCode', 'dateCoverage', 'volumeInfo',
+    'suggestedCategoryPrefix', 'rawCoverText', 'confidence', 'confidenceReason',
+  ]);
+  const seenKeys = new Set<string>();
+  const normalizedFields: OcrMetadataField[] = fields.map((rawField, index) => {
+    if (!isRecord(rawField)) throw new Error(`Metadata field ${index + 1} must be an object.`);
+    const { key, label, type, required, helpText, options } = rawField;
+    const fieldName = typeof label === 'string' && label.trim()
+      ? `Metadata field "${label.trim()}"`
+      : `Metadata field ${index + 1}`;
+    if (typeof key !== 'string' || !key.trim()) {
+      throw new Error(`${fieldName} is missing a stable key.`);
+    }
+    if (reservedKeys.has(key)) {
+      throw new Error(`${fieldName} uses reserved key "${key}". Choose a different key.`);
+    }
+    if (!/^[a-z][a-z0-9_]{0,39}$/.test(key)) {
+      throw new Error(
+        `${fieldName} has invalid key "${key}". Use lowercase letters, digits, and underscores; start with a letter (maximum 40 characters).`,
+      );
+    }
+    if (seenKeys.has(key)) {
+      throw new Error(`${fieldName} repeats key "${key}", which is already used by another field.`);
+    }
+    if (typeof label !== 'string' || !label.trim() || label.trim().length > 80) {
+      throw new Error(`Metadata field '${key}' requires a label of up to 80 characters.`);
+    }
+    if (typeof type !== 'string' || !allowedTypes.has(type)) {
+      throw new Error(`Metadata field '${key}' has an unsupported field type.`);
+    }
+    if (typeof required !== 'boolean') {
+      throw new Error(`Metadata field '${key}' must specify whether it is required.`);
+    }
+    if (typeof helpText !== 'string' || helpText.length > 300) {
+      throw new Error(`Metadata field '${key}' help text must be 300 characters or fewer.`);
+    }
+    if (!Array.isArray(options) || options.length > 40) {
+      throw new Error(`Metadata field '${key}' has invalid options.`);
+    }
+    if (type === 'select') {
+      if (
+        options.length === 0 ||
+        options.some((option) =>
+          typeof option !== 'string' || !option.trim() || option.trim().length > 80
+        )
+      ) {
+        throw new Error(`Select field '${key}' needs valid options.`);
+      }
+    } else if (options.length > 0) {
+      throw new Error(`Only select field '${key}' can have options.`);
+    }
+    seenKeys.add(key);
+    return {
+      key,
+      label: label.trim(),
+      type: type as OcrMetadataField['type'],
+      required,
+      helpText: helpText.trim(),
+      options: options.map((option: string) => option.trim()),
+    };
+  });
+  return {
+    displayName: displayName.trim(),
+    description: description.trim(),
+    detectionKeywords: detectionKeywords.map((keyword: string) => keyword.trim()),
+    fields: normalizedFields,
+  };
+}
+
+function authorizeOcrTraining(req: Request, res: Response): boolean {
+  const configuredToken = process.env.OCR_TRAINING_TOKEN?.trim();
+  if (!configuredToken) {
+    res.status(503).json({ error: 'OCR training changes are disabled. Configure OCR_TRAINING_TOKEN on the server.' });
+    return false;
+  }
+  const presentedToken = req.get('x-training-token') || '';
+  const expected = Buffer.from(configuredToken);
+  const received = Buffer.from(presentedToken);
+  if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) {
+    res.status(403).json({ error: 'A valid OCR training token is required.' });
+    return false;
+  }
+  return true;
+}
+
+function validateBinderMetadata(
+  documentTypeValue: unknown,
+  schemaVersionValue: unknown,
+  metadataValue: unknown,
+): { documentType: string | null; schemaVersion: number | null; metadataJson: string } {
+  const noSchemaProvided =
+    (documentTypeValue === undefined || documentTypeValue === null) &&
+    (schemaVersionValue === undefined || schemaVersionValue === null);
+  if (
+    noSchemaProvided &&
+    (metadataValue === undefined || (isRecord(metadataValue) && Object.keys(metadataValue).length === 0))
+  ) {
+    return { documentType: null, schemaVersion: null, metadataJson: '{}' };
+  }
+  if (
+    typeof documentTypeValue !== 'string' ||
+    !Number.isInteger(schemaVersionValue) ||
+    !isRecord(metadataValue)
+  ) {
+    throw new Error('Document type, schema version, and metadata must be supplied together.');
+  }
+  const schema = db.prepare(`
+    SELECT fields_json FROM ocr_document_schemas
+    WHERE document_type = ? AND schema_version = ?
+  `).get(documentTypeValue, schemaVersionValue) as { fields_json: string } | undefined;
+  if (!schema) throw new Error('The metadata schema version for this staged binder no longer exists.');
+  const fields = parseJsonArray(schema.fields_json);
+  const knownKeys = new Set(fields.map((field) => field.key));
+  for (const [key, value] of Object.entries(metadataValue)) {
+    if (!knownKeys.has(key) || typeof value !== 'string' || value.length > 2_000) {
+      throw new Error(`Invalid custom metadata value for '${key}'.`);
+    }
+  }
+  for (const field of fields) {
+    const value = metadataValue[field.key];
+    if (field.required && (typeof value !== 'string' || !value.trim())) {
+      throw new Error(`Required metadata field '${field.label}' is empty.`);
+    }
+    if (field.type === 'select' && typeof value === 'string' && value && !field.options.includes(value)) {
+      throw new Error(`Metadata field '${field.label}' must use one of its configured options.`);
+    }
+    if (field.type === 'boolean' && typeof value === 'string' && value && !['Yes', 'No'].includes(value)) {
+      throw new Error(`Metadata field '${field.label}' must be Yes or No.`);
+    }
+    if (field.type === 'number' && typeof value === 'string' && value && !Number.isFinite(Number(value))) {
+      throw new Error(`Metadata field '${field.label}' must be a number.`);
+    }
+  }
+  return {
+    documentType: documentTypeValue,
+    schemaVersion: schemaVersionValue as number,
+    metadataJson: JSON.stringify(
+      Object.fromEntries(fields.map((field) => [field.key, metadataValue[field.key] || ''])),
+    ),
+  };
+}
+
 const app = express();
 app.use(express.json({ limit: '15mb' }));
 
-app.get('/api/ocr/config', (_req: Request, res: Response) => {
-  const provider = (process.env.OCR_PROVIDER || 'openrouter').trim().toLowerCase();
-  if (provider !== 'openrouter' && provider !== 'ollama') {
-    res.status(500).json({ error: 'OCR_PROVIDER must be either "openrouter" or "ollama".' });
-    return;
+// What the scanner is about to talk to. Reported from configuration rather than
+// probed so the header renders on a cold start, before any model is loaded.
+app.get('/api/engine/config', (_req: Request, res: Response) => {
+  res.json({
+    engine: 'PP-OCRv5',
+    device: ENGINE_DEVICE,
+    maxDimension: ENGINE_MAX_DIMENSION,
+    models: [ENGINE_DET_MODEL, ENGINE_REC_MODEL],
+    concurrency: ENGINE_CONCURRENCY,
+    timeoutMs: ENGINE_REQUEST_TIMEOUT_MS,
+  });
+});
+
+// Load the model set so the first scanned cover is not penalized by a cold start.
+app.post('/api/engine/warmup', async (_req: Request, res: Response) => {
+  try {
+    const engineResponse = await fetch(`${ENGINE_URL}/warmup`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(ENGINE_REQUEST_TIMEOUT_MS),
+    });
+    const responseBody = await engineResponse.text();
+    let responseValue: unknown;
+    try {
+      responseValue = responseBody ? JSON.parse(responseBody) : {};
+    } catch {
+      res.status(502).json({
+        error: 'The engine returned a non-JSON warmup response.',
+        detail: responseBody.slice(0, 500),
+      });
+      return;
+    }
+    res.status(engineResponse.ok ? 200 : 502).json(responseValue);
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Unable to reach the engine.',
+    });
+  }
+});
+
+// Corpus size and outstanding corrections, for the engine view. Counted from
+// disk on demand: the dataset is small and this keeps no second source of truth.
+app.get('/api/engine/corpus', (_req: Request, res: Response) => {
+  const perClass: Record<string, number> = {};
+  let documents = 0;
+  try {
+    for (const entry of fs.readdirSync(DATASET_DIR, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const files = fs.readdirSync(path.resolve(DATASET_DIR, entry.name))
+        .filter((name) => name.toLowerCase().endsWith('.txt'));
+      if (files.length === 0) continue;
+      perClass[entry.name] = files.length;
+      documents += files.length;
+    }
+  } catch {
+    // An unreadable dataset directory is reported as an empty corpus.
+  }
+
+  let corrections = 0;
+  let correctionsPending = 0;
+  if (fs.existsSync(CORRECTIONS_PATH)) {
+    for (const line of fs.readFileSync(CORRECTIONS_PATH, 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      corrections += 1;
+      try {
+        const record = JSON.parse(line) as { exportedAt?: string | null };
+        if (!record.exportedAt) correctionsPending += 1;
+      } catch {
+        correctionsPending += 1;
+      }
+    }
   }
 
   res.json({
-    provider,
-    maxConcurrency: provider === 'ollama' ? 1 : 3,
-    timeoutMs: OCR_SERVICE_REQUEST_TIMEOUT_MS,
+    datasetPath: DATASET_DIR,
+    documents,
+    classes: Object.keys(perClass).length,
+    perClass,
+    corrections,
+    correctionsPending,
   });
+});
+
+app.get('/api/ocr/schemas', (_req: Request, res: Response) => {
+  res.json({ schemas: getActiveOcrSchemas() });
+});
+
+app.post('/api/ocr/schemas', (req: Request, res: Response) => {
+  if (!authorizeOcrTraining(req, res)) return;
+  const documentType = typeof req.body?.documentType === 'string'
+    ? req.body.documentType.trim()
+    : '';
+  try {
+    const schema = validateOcrSchemaInput(documentType, req.body);
+    const exists = db.prepare(`
+      SELECT 1 FROM ocr_document_schemas WHERE document_type = ? AND is_active = 1
+    `).get(documentType);
+    if (exists) {
+      res.status(409).json({ error: `A schema for ${documentType} already exists.` });
+      return;
+    }
+    db.prepare(`
+      INSERT INTO ocr_document_schemas (
+        document_type, schema_version, display_name, description,
+        detection_keywords_json, fields_json, is_active
+      ) VALUES (?, 1, ?, ?, ?, ?, 1)
+    `).run(
+      documentType,
+      schema.displayName,
+      schema.description,
+      JSON.stringify(schema.detectionKeywords),
+      JSON.stringify(schema.fields),
+    );
+    const row = db.prepare(`
+      SELECT document_type, schema_version, display_name, description,
+             detection_keywords_json, fields_json, is_active
+      FROM ocr_document_schemas WHERE document_type = ? AND is_active = 1
+    `).get(documentType) as StoredOcrSchema;
+    res.status(201).json(mapOcrSchema(row));
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid OCR schema.' });
+  }
+});
+
+app.put('/api/ocr/schemas/:documentType', (req: Request, res: Response) => {
+  if (!authorizeOcrTraining(req, res)) return;
+  const documentType = String(req.params.documentType || '').trim();
+  try {
+    const schema = validateOcrSchemaInput(documentType, req.body);
+    const current = db.prepare(`
+      SELECT schema_version FROM ocr_document_schemas
+      WHERE document_type = ? AND is_active = 1
+    `).get(documentType) as { schema_version: number } | undefined;
+    if (!current) {
+      res.status(404).json({ error: `No active schema exists for ${documentType}.` });
+      return;
+    }
+    const nextVersion = current.schema_version + 1;
+    const replaceSchema = db.transaction(() => {
+      db.prepare(`
+        UPDATE ocr_document_schemas SET is_active = 0
+        WHERE document_type = ? AND is_active = 1
+      `).run(documentType);
+      db.prepare(`
+        INSERT INTO ocr_document_schemas (
+          document_type, schema_version, display_name, description,
+          detection_keywords_json, fields_json, is_active
+        ) VALUES (?, ?, ?, ?, ?, ?, 1)
+      `).run(
+        documentType,
+        nextVersion,
+        schema.displayName,
+        schema.description,
+        JSON.stringify(schema.detectionKeywords),
+        JSON.stringify(schema.fields),
+      );
+    });
+    replaceSchema();
+    const row = db.prepare(`
+      SELECT document_type, schema_version, display_name, description,
+             detection_keywords_json, fields_json, is_active
+      FROM ocr_document_schemas WHERE document_type = ? AND is_active = 1
+    `).get(documentType) as StoredOcrSchema;
+    res.json(mapOcrSchema(row));
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid OCR schema.' });
+  }
+});
+
+app.post('/api/engine/train', async (req: Request, res: Response) => {
+  if (!authorizeOcrTraining(req, res)) return;
+  try {
+    // The corpus lives beside the API's corrections file, so the engine is told
+    // where it is rather than assuming its own default.
+    const engineResponse = await fetch(`${ENGINE_URL}/train`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ datasetPath: DATASET_DIR }),
+      signal: AbortSignal.timeout(ENGINE_REQUEST_TIMEOUT_MS),
+    });
+    const responseText = await engineResponse.text();
+    let responseValue: unknown;
+    try {
+      responseValue = JSON.parse(responseText);
+    } catch {
+      res.status(502).json({ error: `The engine returned a non-JSON training response (HTTP ${engineResponse.status}).` });
+      return;
+    }
+    if (!engineResponse.ok) {
+      const detail = isRecord(responseValue) && typeof responseValue.detail === 'string'
+        ? responseValue.detail
+        : `The engine returned HTTP ${engineResponse.status}.`;
+      res.status(engineResponse.status >= 400 && engineResponse.status < 500 ? engineResponse.status : 502)
+        .json({ error: detail });
+      return;
+    }
+    // Corrections are exported to the corpus by the engine; mark them so the
+    // pending count on the engine view drops back to zero.
+    db.prepare(`UPDATE field_corrections SET exported_at = datetime('now') WHERE exported_at IS NULL`).run();
+    res.json(responseValue);
+  } catch (err) {
+    const isTimeout = err instanceof Error && (
+      err.name === 'TimeoutError' || err.name === 'AbortError'
+    );
+    res.status(isTimeout ? 504 : 502).json({
+      error: isTimeout
+        ? 'Classifier training timed out.'
+        : `Unable to reach the engine: ${err instanceof Error ? err.message : 'unknown error'}`,
+    });
+  }
+});
+
+app.post('/api/engine/lexicon', async (req: Request, res: Response) => {
+  if (!authorizeOcrTraining(req, res)) return;
+  try {
+    const engineResponse = await fetch(`${ENGINE_URL}/lexicon`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ datasetPath: DATASET_DIR }),
+      signal: AbortSignal.timeout(ENGINE_REQUEST_TIMEOUT_MS),
+    });
+    const responseText = await engineResponse.text();
+    let responseValue: unknown;
+    try {
+      responseValue = JSON.parse(responseText);
+    } catch {
+      res.status(502).json({ error: `The engine returned a non-JSON lexicon response (HTTP ${engineResponse.status}).` });
+      return;
+    }
+    res.status(engineResponse.ok ? 200 : 502).json(responseValue);
+  } catch (err) {
+    res.status(502).json({
+      error: `Unable to reach the engine: ${err instanceof Error ? err.message : 'unknown error'}`,
+    });
+  }
 });
 
 // Safely serve stored binder cover images
@@ -229,15 +761,9 @@ app.get('/api/covers/:filename', (req: Request, res: Response) => {
   res.sendFile(resolved);
 });
 
-// Server-side cover-page OCR and auto-categorization.
-app.post('/api/ocr/cover', async (req: Request, res: Response) => {
+// Server-side cover-page reading and auto-categorization.
+app.post('/api/engine/process', async (req: Request, res: Response) => {
   try {
-    const provider = (process.env.OCR_PROVIDER || 'openrouter').trim().toLowerCase();
-    if (provider !== 'openrouter' && provider !== 'ollama') {
-      res.status(500).json({ error: 'OCR_PROVIDER must be either "openrouter" or "ollama".' });
-      return;
-    }
-
     const { imageBase64, mimeType } = req.body ?? {};
     if (typeof imageBase64 !== 'string' || typeof mimeType !== 'string') {
       res.status(400).json({ error: 'imageBase64 and mimeType are required.' });
@@ -274,35 +800,41 @@ app.post('/api/ocr/cover', async (req: Request, res: Response) => {
       new Blob([imageBytes], { type: normalizedMime }),
       normalizedMime === 'image/png' ? 'cover.png' : normalizedMime === 'image/webp' ? 'cover.webp' : 'cover.jpg',
     );
-    const serviceResponse = await fetch(`${OCR_SERVICE_URL}/process`, {
+    form.append('schemas_json', JSON.stringify(getActiveOcrSchemas().map((schema) => ({
+      documentType: schema.documentType,
+      schemaVersion: schema.schemaVersion,
+      displayName: schema.displayName,
+      description: schema.description,
+      detectionKeywords: schema.detectionKeywords,
+      fields: schema.fields,
+    }))));
+    const engineResponse = await fetch(`${ENGINE_URL}/process`, {
       method: 'POST',
       body: form,
-      signal: AbortSignal.timeout(OCR_SERVICE_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(ENGINE_REQUEST_TIMEOUT_MS),
     });
-    const responseBody = await serviceResponse.text();
+    const responseBody = await engineResponse.text();
     let responseValue: unknown;
     try {
       responseValue = JSON.parse(responseBody);
     } catch {
       res.status(502).json({
-        error: `OCR service returned a non-JSON response (HTTP ${serviceResponse.status}).`,
+        error: `The engine returned a non-JSON response (HTTP ${engineResponse.status}).`,
       });
       return;
     }
 
-    const isRecord = (value: unknown): value is Record<string, unknown> =>
-      value !== null && typeof value === 'object' && !Array.isArray(value);
     if (!isRecord(responseValue)) {
-      res.status(502).json({ error: 'OCR service returned an invalid response.' });
+      res.status(502).json({ error: 'The engine returned an invalid response.' });
       return;
     }
-    if (!serviceResponse.ok) {
+    if (!engineResponse.ok) {
       const detail = typeof responseValue.detail === 'string'
         ? responseValue.detail
         : typeof responseValue.error === 'string'
           ? responseValue.error
-          : `OCR service returned HTTP ${serviceResponse.status}.`;
-      res.status(serviceResponse.status >= 400 && serviceResponse.status < 500 ? serviceResponse.status : 502)
+          : `The engine returned HTTP ${engineResponse.status}.`;
+      res.status(engineResponse.status >= 400 && engineResponse.status < 500 ? engineResponse.status : 502)
         .json({ error: detail });
       return;
     }
@@ -311,12 +843,30 @@ app.post('/api/ocr/cover', async (req: Request, res: Response) => {
       const value = responseValue[key];
       return typeof value === 'string' ? value.trim() : '';
     };
+    const documentType = getString('documentType');
+    const schemaVersionValue = responseValue.schemaVersion;
+    const schemaRow = documentType && Number.isInteger(schemaVersionValue)
+      ? db.prepare(`
+          SELECT fields_json FROM ocr_document_schemas
+          WHERE document_type = ? AND schema_version = ?
+        `).get(documentType, schemaVersionValue) as { fields_json: string } | undefined
+      : undefined;
+    const metadataFields = schemaRow ? parseJsonArray(schemaRow.fields_json) : [];
+    const rawMetadata = isRecord(responseValue.metadata) ? responseValue.metadata : {};
+    const metadata = Object.fromEntries(
+      metadataFields.map((field) => [
+        field.key,
+        typeof rawMetadata[field.key] === 'string' ? rawMetadata[field.key] as string : '',
+      ]),
+    );
     const title = getString('title');
     const rawCoverText = getString('rawCoverText');
     const suggestedPrefix = getString('suggestedCategoryPrefix');
     const confidenceValue = getString('confidence').toLowerCase();
-    if (!title || !rawCoverText || !['high', 'medium', 'low'].includes(confidenceValue)) {
-      res.status(502).json({ error: 'OCR service omitted required title, transcript, or confidence data.' });
+    // A blank or faded cover is a legitimate outcome now, and the review queue
+    // is where it goes. Only a malformed payload is an error.
+    if (!['high', 'medium', 'low'].includes(confidenceValue)) {
+      res.status(502).json({ error: 'The engine omitted a usable confidence value.' });
       return;
     }
 
@@ -330,6 +880,45 @@ app.post('/api/ocr/cover', async (req: Request, res: Response) => {
       categories,
     );
 
+    const asStringArray = (value: unknown): string[] =>
+      Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+    const asObject = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
+    const asNumber = (value: unknown): number =>
+      typeof value === 'number' && Number.isFinite(value) ? value : 0;
+
+    const reviewReasons = asStringArray(responseValue.reviewReasons);
+    const fieldEvidence = asObject(responseValue.fieldEvidence);
+    const fieldScores = asObject(responseValue.fieldScores);
+    const lines = Array.isArray(responseValue.lines) ? responseValue.lines : [];
+    const engineInfo = asObject(responseValue.engine);
+
+    // The payload caps its line list to keep the queue responsive; this row does
+    // not. It is the retraining corpus and the record of what was actually read.
+    const engineRun = db.prepare(`
+      INSERT INTO engine_runs (
+        document_type, type_confidence, confidence, page_rotation,
+        engine_name, engine_version, engine_device, engine_ms,
+        image_width, image_height,
+        line_count, review_reasons_json, field_evidence_json, lines_json, raw_text
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      documentType || 'UNKNOWN',
+      asNumber(responseValue.typeConfidence),
+      confidenceValue,
+      asNumber(engineInfo.pageRotation),
+      typeof engineInfo.name === 'string' ? engineInfo.name : '',
+      typeof engineInfo.version === 'string' ? engineInfo.version : '',
+      typeof engineInfo.device === 'string' ? engineInfo.device : '',
+      asNumber(engineInfo.ms),
+      asNumber(engineInfo.width),
+      asNumber(engineInfo.height),
+      lines.length,
+      JSON.stringify(reviewReasons),
+      JSON.stringify(fieldEvidence),
+      JSON.stringify(lines),
+      rawCoverText,
+    );
+
     res.json({
       title,
       unitCode: getString('unitCode'),
@@ -341,16 +930,27 @@ app.post('/api/ocr/cover', async (req: Request, res: Response) => {
       rawCoverText,
       confidence: confidenceValue,
       confidenceReason: getString('confidenceReason'),
+      documentType: documentType && documentType !== 'UNKNOWN' ? documentType : undefined,
+      schemaVersion: schemaRow ? schemaVersionValue : undefined,
+      typeConfidence: asNumber(responseValue.typeConfidence),
+      metadata,
+      metadataSchema: metadataFields,
+      reviewReasons,
+      fieldEvidence,
+      fieldScores,
+      lines,
+      engine: engineInfo,
+      engineRunId: Number(engineRun.lastInsertRowid),
     });
   } catch (err: unknown) {
     const isTimeout = err instanceof Error && (
       err.name === 'TimeoutError' || err.name === 'AbortError'
     );
     const message = isTimeout
-      ? `OCR service did not respond within ${OCR_SERVICE_REQUEST_TIMEOUT_MS} ms. The cover remains staged and can be retried.`
+      ? `The engine did not respond within ${ENGINE_REQUEST_TIMEOUT_MS} ms. The cover remains staged and can be retried.`
       : err instanceof Error
-        ? `Unable to reach the OCR service: ${err.message}`
-        : 'OCR processing failed.';
+        ? `Unable to reach the engine: ${err.message}`
+        : 'Cover processing failed.';
     res.status(isTimeout ? 504 : 502).json({ error: message });
   }
 });
@@ -377,12 +977,13 @@ app.get('/api/binders', (req: Request, res: Response) => {
         COALESCE(b.unit_code, '') LIKE ? OR
         COALESCE(b.series_code, '') LIKE ? OR
         COALESCE(b.date_coverage, '') LIKE ? OR
+        COALESCE(b.metadata_json, '') LIKE ? OR
         COALESCE(b.ocr_raw_text, '') LIKE ? OR
         COALESCE(b.current_borrower, '') LIKE ? OR
         COALESCE(l.cabinet, '') LIKE ? OR
         COALESCE(l.shelf, '') LIKE ?
       )`);
-      params.push(like, like, like, like, like, like, like, like, like, like);
+      params.push(like, like, like, like, like, like, like, like, like, like, like);
     }
 
     if (status && ['available', 'borrowed', 'relocated', 'missing'].includes(status)) {
@@ -819,8 +1420,8 @@ app.post('/api/binders/batch', (req: Request, res: Response) => {
       INSERT INTO binders (
         binder_code, qr_token, title, unit_code, series_code, date_coverage, volume_info,
         ocr_raw_text, cover_image_path, category_id, location_id, home_location_id,
-        status, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'available', ?)
+        status, notes, document_type, schema_version, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'available', ?, ?, ?, ?)
     `);
 
     const insertLog = db.prepare(`
@@ -847,6 +1448,11 @@ app.post('/api/binders/batch', (req: Request, res: Response) => {
           throw new Error('Every binder in the batch must have a title.');
         }
 
+        const binderMetadata = validateBinderMetadata(
+          rawItem.documentType,
+          rawItem.schemaVersion,
+          rawItem.metadata,
+        );
         let coverPath: string | null = null;
         if (typeof rawItem.imageBase64 === 'string' && rawItem.imageBase64.length > 0) {
           const mime = typeof rawItem.mimeType === 'string' ? rawItem.mimeType : 'image/jpeg';
@@ -880,7 +1486,10 @@ app.post('/api/binders/batch', (req: Request, res: Response) => {
           categoryId,
           locationId,
           locationId,
-          typeof rawItem.notes === 'string' ? rawItem.notes.trim() || null : null
+          typeof rawItem.notes === 'string' ? rawItem.notes.trim() || null : null,
+          binderMetadata.documentType,
+          binderMetadata.schemaVersion,
+          binderMetadata.metadataJson,
         );
 
         markStickerUsed.run(binderCode, qrToken);
@@ -935,16 +1544,150 @@ app.patch('/api/binders/:id', (req: Request, res: Response) => {
   const categoryId = body.categoryId !== undefined ? (body.categoryId ? Number(body.categoryId) : null) : existing.category_id;
   const homeLocationId = body.homeLocationId !== undefined ? (body.homeLocationId ? Number(body.homeLocationId) : null) : existing.home_location_id;
   const notes = body.notes !== undefined ? (String(body.notes || '').trim() || null) : existing.notes;
+  let metadataJson = String(existing.metadata_json || '{}');
+  if (body.metadata !== undefined) {
+    try {
+      const validated = validateBinderMetadata(
+        existing.document_type,
+        existing.schema_version,
+        body.metadata,
+      );
+      metadataJson = validated.metadataJson;
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid custom metadata.' });
+      return;
+    }
+  }
 
   db.prepare(`
     UPDATE binders
     SET title = ?, unit_code = ?, series_code = ?, date_coverage = ?, volume_info = ?,
-        category_id = ?, home_location_id = ?, notes = ?, updated_at = datetime('now')
+        category_id = ?, home_location_id = ?, notes = ?, metadata_json = ?, updated_at = datetime('now')
     WHERE id = ?
-  `).run(title, unitCode, seriesCode, dateCoverage, volumeInfo, categoryId, homeLocationId, notes, id);
+  `).run(title, unitCode, seriesCode, dateCoverage, volumeInfo, categoryId, homeLocationId, notes, metadataJson, id);
 
   const updated = db.prepare(`${BINDER_SELECT_SQL} WHERE b.id = ?`).get(id) as Record<string, unknown>;
   res.json(mapBinderRow(updated));
+});
+
+// A clerk disagreeing with the engine. With no model in the loop this is the
+// only learning signal the system has, so the row keeps what the engine said,
+// what the clerk typed, and the transcript that produced it.
+const CORRECTION_COLUMNS: Record<string, string> = {
+  title: 'title',
+  unitCode: 'unit_code',
+  seriesCode: 'series_code',
+  dateCoverage: 'date_coverage',
+  volumeInfo: 'volume_info',
+};
+
+app.patch('/api/binders/:id/correction', (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid binder ID' });
+    return;
+  }
+
+  const binder = db.prepare(`SELECT * FROM binders WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
+  if (!binder) {
+    res.status(404).json({ error: 'Binder not found' });
+    return;
+  }
+
+  const submitted = req.body?.corrections;
+  if (!Array.isArray(submitted) || submitted.length === 0 || submitted.length > 10) {
+    res.status(400).json({ error: 'corrections must be a list of 1 to 10 field changes.' });
+    return;
+  }
+  const operatorName = typeof req.body?.operatorName === 'string'
+    ? req.body.operatorName.trim().slice(0, 120)
+    : '';
+
+  const accepted: Array<{ field: string; engineValue: string; correctedValue: string }> = [];
+  for (const entry of submitted as unknown[]) {
+    const field = isRecord(entry) && typeof entry.field === 'string' ? entry.field.trim() : '';
+    const column = CORRECTION_COLUMNS[field];
+    if (!column) {
+      res.status(400).json({ error: `Unsupported correction field '${field}'.` });
+      return;
+    }
+    const correctedValue = isRecord(entry) && typeof entry.correctedValue === 'string'
+      ? entry.correctedValue.trim().slice(0, 500)
+      : '';
+    const engineValue = String(binder[column] ?? '');
+    // An unchanged value teaches nothing, and a cleared title cannot be stored.
+    if (!correctedValue || correctedValue === engineValue) continue;
+    accepted.push({ field, engineValue, correctedValue });
+  }
+
+  if (accepted.length === 0) {
+    res.json({ corrections: 0, binder: mapBinderRow(binder) });
+    return;
+  }
+
+  const rawText = String(binder.ocr_raw_text || '');
+  const priorRun = rawText
+    ? db.prepare(`SELECT id FROM engine_runs WHERE raw_text = ? ORDER BY id DESC LIMIT 1`)
+      .get(rawText) as { id: number } | undefined
+    : undefined;
+  const documentType = typeof binder.document_type === 'string' && binder.document_type
+    ? binder.document_type
+    : 'UNKNOWN';
+
+  const insertCorrection = db.prepare(`
+    INSERT INTO field_corrections (
+      binder_id, engine_run_id, document_type, field,
+      engine_value, corrected_value, raw_text, operator_name
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const applyCorrection = db.prepare(`
+    UPDATE binders SET ${accepted.map((item) => `${CORRECTION_COLUMNS[item.field]} = ?`).join(', ')},
+      updated_at = datetime('now')
+    WHERE id = ?
+  `);
+
+  db.transaction(() => {
+    for (const item of accepted) {
+      insertCorrection.run(
+        id,
+        priorRun?.id ?? null,
+        documentType,
+        item.field,
+        item.engineValue,
+        item.correctedValue,
+        rawText,
+        operatorName,
+      );
+    }
+    applyCorrection.run(...accepted.map((item) => item.correctedValue), id);
+  })();
+
+  // The engine trains from this file, so it is written on the correction path
+  // rather than by a later export step that could be forgotten.
+  const createdAt = new Date().toISOString();
+  const records = accepted.map((item) => JSON.stringify({
+    createdAt,
+    binderId: id,
+    engineRunId: priorRun?.id ?? null,
+    documentType,
+    field: item.field,
+    engineValue: item.engineValue,
+    correctedValue: item.correctedValue,
+    rawText: rawText.slice(0, 4_000),
+    operatorName,
+    exportedAt: null,
+  }));
+  try {
+    fs.appendFileSync(CORRECTIONS_PATH, `${records.join('\n')}\n`, 'utf8');
+  } catch (err) {
+    res.status(500).json({
+      error: `Corrections were saved but could not be exported: ${err instanceof Error ? err.message : 'unknown error'}`,
+    });
+    return;
+  }
+
+  const updated = db.prepare(`${BINDER_SELECT_SQL} WHERE b.id = ?`).get(id) as Record<string, unknown>;
+  res.json({ corrections: accepted.length, binder: mapBinderRow(updated) });
 });
 
 // Delete binder
@@ -1666,7 +2409,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Dolku Track server listening on http://localhost:${PORT}`);
+    console.log(`DocClassifier listening on http://localhost:${PORT} (engine: ${ENGINE_URL})`);
   });
 }
 

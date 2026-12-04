@@ -27,9 +27,18 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
-# Python prototype
+# Python engine
 __pycache__/
 *.py[cod]
 .venv/
 venv/
-src/classifier/artifacts/
+.pytest_cache/
+
+# Trained classifier artifacts are rebuilt, not committed
+engine/models/
+
+# The re-spacing vocabulary is seeded, then grows with confirmed corrections
+engine/lexicon.local.json
+
+# Correction corpus written by the app at runtime
+dataset/corrections.jsonl

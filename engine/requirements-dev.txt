@@ -1,0 +1,4 @@
+# Test-only dependencies. Nothing here is needed to run the engine service.
+-r requirements.txt
+pytest>=8
+httpx>=0.27

@@ -1,28 +1,35 @@
-name: dolku-track
+name: docclassifier
 
 services:
-  dolku-track:
-    image: dolku-track:latest
+  docclassifier:
+    image: docclassifier:latest
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: dolku-track-app
+    container_name: docclassifier-app
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: "3000"
-      DB_PATH: /app/data/dolku-track.db
-      OCR_PROVIDER: ${OCR_PROVIDER:-openrouter}
-      OCR_SERVICE_URL: http://dolku-track-ocr:8000
-      OCR_SERVICE_REQUEST_TIMEOUT_MS: ${OCR_SERVICE_REQUEST_TIMEOUT_MS:-1500000}
+      DB_PATH: /app/data/docclassifier.db
+      DATASET_DIR: /app/dataset
+      ENGINE_URL: http://docclassifier-engine:8100
+      ENGINE_REQUEST_TIMEOUT_MS: ${ENGINE_REQUEST_TIMEOUT_MS:-120000}
+      ENGINE_MAX_DIMENSION: ${ENGINE_MAX_DIMENSION:-1600}
+      ENGINE_CONCURRENCY: ${ENGINE_CONCURRENCY:-1}
+      ENGINE_DEVICE: ${ENGINE_DEVICE:-cpu}
+      ENGINE_DET_MODEL: ${ENGINE_DET_MODEL:-PP-OCRv5_mobile_det}
+      ENGINE_REC_MODEL: ${ENGINE_REC_MODEL:-PP-OCRv5_mobile_rec}
+      OCR_TRAINING_TOKEN: ${OCR_TRAINING_TOKEN:-}
     expose:
       - "3000"
     volumes:
-      - dolku-track-sqlite-data:/app/data
+      - docclassifier-data:/app/data
+      - ./dataset:/app/dataset
     networks:
       - jdp-network
     depends_on:
-      dolku-track-ocr:
+      docclassifier-engine:
         condition: service_healthy
     security_opt:
       - no-new-privileges:true
@@ -39,29 +46,31 @@ services:
       retries: 3
       start_period: 15s
 
-  dolku-track-ocr:
-    image: dolku-track-ocr:latest
+  docclassifier-engine:
+    image: docclassifier-engine:latest
     build:
       context: .
-      dockerfile: Dockerfile.ocr
-    container_name: dolku-track-ocr-api
+      dockerfile: Dockerfile.engine
+    container_name: docclassifier-engine-api
     restart: unless-stopped
     environment:
-      OCR_PROVIDER: ${OCR_PROVIDER:-openrouter}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openrouter/free}
-      OPENROUTER_REQUEST_TIMEOUT_SECONDS: ${OPENROUTER_REQUEST_TIMEOUT_SECONDS:-60}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-https://ollama.jdp-homelab.space}
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-glm-ocr:q8_0}
-      OLLAMA_CF_ACCESS_CLIENT_ID: ${OLLAMA_CF_ACCESS_CLIENT_ID:-}
-      OLLAMA_CF_ACCESS_CLIENT_SECRET: ${OLLAMA_CF_ACCESS_CLIENT_SECRET:-}
-      GLM_OCR_TIMEOUT_SECONDS: ${GLM_OCR_TIMEOUT_SECONDS:-600}
-      GLM_OCR_MOCK: ${GLM_OCR_MOCK:-false}
+      ENGINE_DEVICE: ${ENGINE_DEVICE:-cpu}
+      ENGINE_MAX_DIMENSION: ${ENGINE_MAX_DIMENSION:-1600}
+      ENGINE_CONCURRENCY: ${ENGINE_CONCURRENCY:-1}
+      ENGINE_DET_MODEL: ${ENGINE_DET_MODEL:-PP-OCRv5_mobile_det}
+      ENGINE_REC_MODEL: ${ENGINE_REC_MODEL:-PP-OCRv5_mobile_rec}
+      ENGINE_DATASET_DIR: /app/dataset
+      ENGINE_LEXICON_PATH: /app/engine-lexicon/lexicon.json
+      OCR_TRAINING_TOKEN: ${OCR_TRAINING_TOKEN:-}
     expose:
-      - "8000"
+      - "8100"
     volumes:
-      - ./src/dataset:/app/src/dataset:ro
-      - dolku-track-ocr-models:/app/src/classifier/artifacts
+      # The corrections corpus is written by the Node process and read here.
+      - ./dataset:/app/dataset
+      # Trained classifier artifacts and the re-spacing vocabulary outlive the
+      # container; a rebuilt lexicon that dies with a redeploy is no lexicon.
+      - docclassifier-engine-models:/app/engine/models
+      - docclassifier-engine-lexicon:/app/engine-lexicon
     networks:
       - jdp-network
     security_opt:
@@ -73,17 +82,19 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3).read()"
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 30s
 
 volumes:
-  dolku-track-sqlite-data:
-    name: dolku-track-sqlite-data
-  dolku-track-ocr-models:
-    name: dolku-track-ocr-models
+  docclassifier-data:
+    name: docclassifier-data
+  docclassifier-engine-models:
+    name: docclassifier-engine-models
+  docclassifier-engine-lexicon:
+    name: docclassifier-engine-lexicon
 
 networks:
   jdp-network:

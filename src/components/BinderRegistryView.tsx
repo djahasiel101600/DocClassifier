@@ -104,7 +104,7 @@ export function BinderRegistryView({
   const handleExportCsv = () => {
     const rowsToExport = selectedBinders.length > 0 ? selectedBinders : binders;
     downloadCsv(
-      `dolku-track-binders-${new Date().toISOString().slice(0, 10)}.csv`,
+      `docclassifier-binders-${new Date().toISOString().slice(0, 10)}.csv`,
       [
         'Binder Code',
         'QR Token',
