@@ -27,7 +27,7 @@ services:
       - docclassifier-data:/app/data
       - ./dataset:/app/dataset
     networks:
-      - jdp-network
+      - office-network
     depends_on:
       docclassifier-engine:
         condition: service_healthy
@@ -59,6 +59,8 @@ services:
       ENGINE_CONCURRENCY: ${ENGINE_CONCURRENCY:-1}
       ENGINE_DET_MODEL: ${ENGINE_DET_MODEL:-PP-OCRv5_mobile_det}
       ENGINE_REC_MODEL: ${ENGINE_REC_MODEL:-PP-OCRv5_mobile_rec}
+      # Off is the tested setting for the paddleocr 3.3.3 / paddlex 3.3.13 pair.
+      ENGINE_MKLDNN: ${ENGINE_MKLDNN:-0}
       ENGINE_DATASET_DIR: /app/dataset
       ENGINE_LEXICON_PATH: /app/engine-lexicon/lexicon.json
       OCR_TRAINING_TOKEN: ${OCR_TRAINING_TOKEN:-}
@@ -72,7 +74,7 @@ services:
       - docclassifier-engine-models:/app/engine/models
       - docclassifier-engine-lexicon:/app/engine-lexicon
     networks:
-      - jdp-network
+      - office-network
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -86,7 +88,8 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      # Paddle import + session build takes ~30-45s before /health answers.
+      start_period: 90s
 
 volumes:
   docclassifier-data:
@@ -97,6 +100,8 @@ volumes:
     name: docclassifier-engine-lexicon
 
 networks:
-  jdp-network:
+  # The shared network your Cloudflare tunnel container already joins. Override
+  # with DOCKER_NETWORK when deploying onto a differently named network.
+  office-network:
     external: true
-    name: jdp-network
+    name: ${DOCKER_NETWORK:-office-network}

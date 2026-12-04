@@ -95,32 +95,46 @@ is decoded. The scanner, review panel, and correction loop all work in this mode
 
 ## Deploy with Docker Compose
 
-Prerequisites: Docker Engine with the Compose v2 plugin, and the external
-`jdp-network` network already created and joined by your Cloudflare tunnel
-container.
+Prerequisites: Docker Desktop (Windows 11 / WSL2) or Docker Engine with the
+Compose v2 plugin, an x86_64 host (Paddle's CPU wheels are manylinux x86_64
+only), and the external `office-network` network already created and joined by
+your Cloudflare tunnel container. If your shared network has another name, set
+`DOCKER_NETWORK` instead of editing `compose.yaml`.
 
 ```powershell
-docker network inspect jdp-network
+docker network inspect office-network
 docker compose up -d --build
 docker compose ps
 ```
 
-Configure the tunnel hostname's origin as `http://docclassifier:3000`. Neither
-service publishes a host port: Node reaches the engine at
-`http://docclassifier-engine:8100`, and the engine has no public hostname.
+Add the public hostname in Cloudflare Zero Trust pointing at
+`http://docclassifier:3000`. Neither service publishes a host port: Node reaches
+the engine at `http://docclassifier-engine:8100`, and the engine has no public
+hostname. If you need plain LAN access instead of the tunnel, add
+`ports: ["3000:3000"]` to the `docclassifier` service.
+
+Set `OCR_TRAINING_TOKEN` in `.env` before starting, or **Refine classifier** and
+**Rebuild lexicon** will return unauthorized.
 
 - `docclassifier-data` holds SQLite and uploaded covers.
-- `docclassifier-engine-models` holds the trained classifier artifacts.
+- `docclassifier-engine-models` holds the trained classifier artifacts. The
+  folder is gitignored, so a fresh clone seeds this volume empty and the engine
+  runs the rule-based classifier until the first train.
 - `docclassifier-engine-lexicon` holds the re-spacing vocabulary, seeded from
   the image so a fresh volume is never an empty vocabulary.
-- `./dataset` is bind-mounted read-only-by-convention into both services: the
-  Node process appends `corrections.jsonl`, the engine reads it.
+- `./dataset` is bind-mounted into both services: the Node process appends
+  `corrections.jsonl`, the engine reads it.
 
-Back up the volumes before upgrading or removing the deployment.
+Back up the volumes before upgrading or removing the deployment;
+`docker compose down -v` destroys them.
 
 **Model weights are baked into `Dockerfile.engine` at build time.** A
 records-room box has no route to the internet, so a first-run download is a hard
-failure rather than a slow start. Expect roughly 1.5 GB for the engine image.
+failure rather than a slow start. The cache is written to
+`PADDLE_PDX_CACHE_HOME` (`/home/engine/.paddlex`), not `/root/.paddlex`, so it is
+visible to the unprivileged `engine` user at request time. Expect roughly 1.5 GB
+for the engine image and a 15-20 minute first build that needs internet for pip
+and the weight download.
 
 ## The learning loop
 

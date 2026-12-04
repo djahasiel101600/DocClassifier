@@ -4,11 +4,15 @@
 # the internet, so a first-run download is a hard failure, not a slow start.
 FROM python:3.12-slim
 
+# PaddleX resolves its weight cache as ~/.paddlex unless this is set. It is set
+# explicitly because the warm-up below runs as root while the service runs as
+# `engine`: a cache built in /root is invisible at request time.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     ENGINE_DEVICE=cpu \
     ENGINE_MAX_DIMENSION=1600 \
-    ENGINE_CONCURRENCY=1
+    ENGINE_CONCURRENCY=1 \
+    PADDLE_PDX_CACHE_HOME=/home/engine/.paddlex
 
 WORKDIR /app
 
@@ -27,6 +31,11 @@ COPY engine ./engine
 # not end up in a distributed image.
 RUN mkdir -p /app/dataset
 
+# The service user is created before the warm-up so the cache lands in its HOME.
+RUN mkdir -p /app/engine/models /app/engine-lexicon \
+    && cp /app/engine/lexicon.json /app/engine-lexicon/lexicon.json \
+    && useradd --system --uid 10001 --create-home engine
+
 # Warm the model cache into the image so the first scanned cover does not pay
 # for a download. This is the step that makes the image ~1.5GB.
 RUN python -c "from paddleocr import PaddleOCR; \
@@ -36,19 +45,19 @@ use_doc_orientation_classify=True, \
 use_doc_unwarping=False, \
 use_textline_orientation=True, \
 device='cpu')" \
-    && python -c "import pathlib; p = pathlib.Path.home() / '.paddlex'; \
-assert p.is_dir(), 'model cache was not populated at build time'"
+    && python -c "import os, pathlib; \
+p = pathlib.Path(os.environ['PADDLE_PDX_CACHE_HOME']); \
+assert p.is_dir() and any(p.iterdir()), 'model cache was not populated at build time'"
 
-RUN mkdir -p /app/engine/models /app/engine-lexicon \
-    && cp /app/engine/lexicon.json /app/engine-lexicon/lexicon.json \
-    && useradd --system --uid 10001 --create-home engine \
-    && chown -R engine:engine /app
+RUN chown -R engine:engine /app /home/engine
 
 USER engine
 
 EXPOSE 8100
 
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=20s \
+# Importing Paddle and building the PP-OCR sessions costs ~30-45s before
+# /health can answer, so the grace period is generous on purpose.
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=90s \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3).read()"
 
 CMD ["uvicorn", "engine.app:app", "--host", "0.0.0.0", "--port", "8100"]
