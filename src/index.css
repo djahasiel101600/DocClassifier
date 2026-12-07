@@ -22,6 +22,33 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* One-shot highlight after reserving stickers, so the pool count change is visible. */
+@keyframes pool-pulse {
+  0% {
+    background-color: #d1fae5;
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+  70% {
+    background-color: #d1fae5;
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+.pool-pulse {
+  animation: pool-pulse 1.2s ease-out;
+  border-radius: 0.375rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pool-pulse {
+    animation: none;
+  }
+}
+
 @media print {
   body {
     background: #ffffff !important;
