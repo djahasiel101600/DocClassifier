@@ -3,11 +3,11 @@ schema_version: 1
 locale: en-US
 branch: main
 nodes_managed: true
-exported_at: "2026-12-15T08:38:50Z"
+exported_at: "2026-12-15T09:06:31Z"
 modules:
     "":
-        dir_name: DocClassifier Monorepo Orchestrator
-        title: DocClassifier Monorepo Orchestrator
+        dir_name: DocClassifier Monorepo — Express API, React Frontend & PaddleOCR Engine
+        title: DocClassifier Monorepo — Express API, React Frontend & PaddleOCR Engine
         scope:
             - README.md
             - .gitignore
@@ -31,8 +31,8 @@ modules:
         depends_on: []
         related_to: []
     backend_api:
-        dir_name: OCR & Binder Registry Express Server
-        title: OCR & Binder Registry Express Server
+        dir_name: Express Backend API & SQLite Migration Runner
+        title: Express Backend API & SQLite Migration Runner
         scope:
             - server.ts
             - migrate.ts
@@ -52,15 +52,18 @@ modules:
         children: []
         depends_on: []
         related_to:
+            - path: ocr_engine
             - path: tools_eval
     frontend_app:
-        dir_name: Frontend Application Shell & Feature Views
-        title: Frontend Application Shell & Feature Views
+        dir_name: DocClassifier Frontend Application
+        title: DocClassifier Frontend Application
         scope:
             - src/
         source_files: []
         children:
             - frontend_app/app_shell
+            - frontend_app/lib_binder_filters
+            - frontend_app/lib_filter_persistence
         depends_on: []
         related_to:
             - path: backend_api
@@ -71,6 +74,24 @@ modules:
             - src/App.tsx
             - src/main.tsx
             - src/index.css
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    frontend_app/lib_binder_filters:
+        dir_name: Binder Column Filters & Residual Client-Side Filtering
+        title: Binder Column Filters & Residual Client-Side Filtering
+        scope:
+            - src/lib/binderFilters.ts
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    frontend_app/lib_filter_persistence:
+        dir_name: Filter State Persistence via localStorage
+        title: Filter State Persistence via localStorage
+        scope:
+            - src/lib/filterPersistence.ts
         source_files: []
         children: []
         depends_on: []
@@ -87,6 +108,7 @@ modules:
         depends_on: []
         related_to:
             - path: backend_api
+            - path: dataset_samples
     ocr_engine/api_layer:
         dir_name: FastAPI HTTP API Layer
         title: FastAPI HTTP API Layer
@@ -97,8 +119,7 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to:
-            - path: ocr_engine/ocr_pipeline
+        related_to: []
     ocr_engine/ocr_pipeline:
         dir_name: OCR Cover Pipeline (PaddleOCR + Rule Extraction)
         title: OCR Cover Pipeline (PaddleOCR + Rule Extraction)
@@ -114,8 +135,7 @@ modules:
         source_files: []
         children: []
         depends_on: []
-        related_to:
-            - path: ocr_engine/api_layer
+        related_to: []
     tools_eval:
         dir_name: Document Classification Evaluation & OCR Benchmarking Tools
         title: Document Classification Evaluation & OCR Benchmarking Tools

@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: frontend_app/lib_binder_filters
+title: Binder Column Filters & Residual Client-Side Filtering
+scope:
+    - src/lib/binderFilters.ts
+source_files: []
+depends_on: []
+related_to: []

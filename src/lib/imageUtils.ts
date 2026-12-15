@@ -435,18 +435,20 @@ export async function generateSampleShelfCardImage(
   };
 }
 
+const shortDateTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
 export function formatShortDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   const normalized = iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z';
   const date = new Date(normalized);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return shortDateTimeFormatter.format(date);
 }
 
 export function isBinderOverdue(status: string, dueDate: string | null): boolean {

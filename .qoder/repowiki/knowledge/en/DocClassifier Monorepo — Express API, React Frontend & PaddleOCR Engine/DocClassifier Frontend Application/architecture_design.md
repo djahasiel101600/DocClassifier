@@ -8,3 +8,5 @@ A new shared list layer sits beneath the views:
 - `components/ListControls.tsx` exposes reusable UI primitives (`ListToolbar`, `SortableTh`, `SortSelect`, `FilterSelect`) that compose search input, sort dropdowns, and filter selects.
 
 The `lib/api.ts` circulation endpoint was extended to accept optional `search`/`sort` query params, allowing server-side filtering/sorting where applicable while the above helpers cover the remaining in-memory surfaces. Shared types from `types.ts` and utilities from `lib/imageUtils.ts` (`isBinderOverdue`) plus `stagedQueueStorage.ts` provide the cross-view contract for OCR/batch workflows.
+
+Newly added per-view filter plumbing follows the same pattern: `lib/binderFilters.ts` defines the `BinderColumnFilters` shape, normalization, active-filter counting, and residual client-side gates (title substring, binder/QR code prefix or exact match, created/updated date ranges), while `lib/filterPersistence.ts` provides view-keyed, localStorage-backed load/save helpers with safe fallbacks when storage is unavailable. Views compose these with `ListControls` and derive rows via `listQuery` helpers rather than re-implementing filters locally.

@@ -1,0 +1,1 @@
+Defines the BinderColumnFilters state shape, normalization, active-filter counting, and client-side residual filtering for title, binder code, QR token, and created/updated date ranges.

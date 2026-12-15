@@ -4,3 +4,4 @@
 - In-memory list views derive rows through the shared `listQuery.ts` helpers (`matchesSearch`, `sortRows`, `flipSort`) instead of ad-hoc filters/sorts.
 - Sortable column metadata lives exclusively in `lib/listSort.ts` (`BINDER_SORT_COLUMNS`, `CIRCULATION_SORT_COLUMNS`) and is reused by both client controls and the server whitelist.
 - Reusable list chrome (search input, sort dropdowns, filter selects) is composed from `ListControls.tsx` (`ListToolbar`, `SortableTh`, `SortSelect`, `FilterSelect`) rather than being re-implemented per view.
+- Per-view filter state is modeled as a dedicated shape with a `createEmpty*` factory, a `normalize*` coercer, `hasActive*` / `countActive*` predicates, and a residual `applyResidual*` function applied after server results.

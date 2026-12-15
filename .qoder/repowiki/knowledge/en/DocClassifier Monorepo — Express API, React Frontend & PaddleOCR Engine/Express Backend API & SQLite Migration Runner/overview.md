@@ -1,0 +1,1 @@
+Standalone Express server that serves OCR schema, binder registry, circulation, audit and engine-training endpoints backed by a single SQLite database whose schema evolves through numbered migration files.

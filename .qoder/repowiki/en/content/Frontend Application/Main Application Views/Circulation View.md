@@ -11,6 +11,7 @@
 - [listSort.ts](file://src/lib/listSort.ts)
 - [ListControls.tsx](file://src/components/ListControls.tsx)
 - [server.ts](file://server.ts)
+- [005-circulation-log-actions.ts](file://migrations/005-circulation-log-actions.ts)
 </cite>
 
 ## Table of Contents
@@ -26,7 +27,7 @@
 10. [Conclusion](#conclusion)
 
 ## Introduction
-The Circulation View provides a focused interface for managing the borrowing and return lifecycle of physical binders. It supports check-in/check-out operations, due date management, borrower tracking, an audit trail through circulation history logs, status updates, and reporting capabilities. The component integrates with a binder registry to reflect real-time status changes and exposes endpoints that power overdue detection, movement ledgers, and analytics. **Updated**: The view now implements comprehensive search and sort capabilities across multiple fields with a centralized sorting system, enabling users to efficiently filter and organize circulation data.
+The Circulation View provides a focused interface for managing the borrowing and return lifecycle of physical binders. It supports check-in/check-out operations, due date management, borrower tracking, an audit trail through circulation history logs, status updates, and reporting capabilities. The component integrates with a binder registry to reflect real-time status changes and exposes endpoints that power overdue detection, movement ledgers, and analytics. **Updated**: The view now implements comprehensive search and sort capabilities across multiple fields with a centralized sorting system, enabling users to efficiently filter and organize circulation data. The circulation log actions have been expanded to include 'categorized' for bulk category reassignment operations.
 
 ## Project Structure
 The Circulation View is implemented as a React component that:
@@ -49,59 +50,63 @@ API --> SERVER["server.ts"]
 BDD["BinderDetailDrawer.tsx"] --> API
 BDD --> TYPES
 BDD --> UTILS
+MIGRATION["migrations/005-circulation-log-actions.ts"] --> SERVER
 ```
 
 **Diagram sources**
-- [CirculationView.tsx:1-393](file://src/components/CirculationView.tsx#L1-L393)
+- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
 - [api.ts:1-403](file://src/lib/api.ts#L1-L403)
-- [types.ts:1-281](file://src/types.ts#L1-L281)
+- [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
 - [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
-- [server.ts:1-2462](file://server.ts#L1-L2462)
+- [server.ts:1-2803](file://server.ts#L1-L2803)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 **Section sources**
-- [CirculationView.tsx:1-393](file://src/components/CirculationView.tsx#L1-L393)
+- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
 - [api.ts:1-403](file://src/lib/api.ts#L1-L403)
-- [types.ts:1-281](file://src/types.ts#L1-L281)
+- [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
 - [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
-- [server.ts:1-2462](file://server.ts#L1-L2462)
+- [server.ts:1-2803](file://server.ts#L1-L2803)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 ## Core Components
-- **CirculationView**: Main UI for active loans, overdue list, and full movement ledger. Supports filtering logs by action, multi-field search, and column-based sorting with persistent state.
+- **CirculationView**: Main UI for active loans, overdue list, and full movement ledger. Supports filtering logs by action (including the new 'categorized' action), multi-field search, and column-based sorting with persistent state.
 - **BinderDetailDrawer**: Detailed binder inspector with circulation operations (borrow, return, relocate, mark missing), metadata editing, and per-binder circulation timeline.
 - **api.ts**: Client-side HTTP client exposing methods for binder queries, circulation actions, logs with search/sort parameters, audits, and reports.
-- **types.ts**: Shared TypeScript interfaces for Binder, CirculationLog, ReportsSummary, and related models.
+- **types.ts**: Shared TypeScript interfaces for Binder, CirculationLog, ReportsSummary, and related models. **Updated**: CirculationAction type now includes 'categorized'.
 - **imageUtils.ts**: Utilities for date formatting, overdue computation, QR handling, and CSV export.
 - **listQuery.ts**: Centralized search and sort helpers providing `matchesSearch`, `sortRows`, and `flipSort` functions for consistent behavior across views.
 - **listSort.ts**: Single source of truth for sortable columns with SQL expressions, shared between server and client implementations.
 - **ListControls.tsx**: Reusable UI components including `ListToolbar`, `SortableTh`, `SortSelect`, and `FilterSelect` for consistent search and sort interactions.
-- **server.ts**: Express backend implementing binder CRUD, circulation actions, global circulation log with search/sort support, audits, and reports endpoints.
+- **server.ts**: Express backend implementing binder CRUD, circulation actions, global circulation log with search/sort support, audits, and reports endpoints. **Updated**: Added bulk category reassignment endpoint with 'categorized' action logging.
 
 Key responsibilities:
 - Borrowing workflow: capture borrower name, department, due date, notes; set status to borrowed; record movement log.
 - Return workflow: clear borrower fields; set destination location; update status to available; record movement log.
 - Overdue detection: compute based on current date vs due date for borrowed items.
-- Audit trail: persist every circulation action with actor, department, locations, due date, and notes.
+- Audit trail: persist every circulation action with actor, department, locations, due date, and notes. **Updated**: Now includes 'categorized' action for bulk category reassignments.
 - Reporting: aggregate totals, category distribution, cabinet capacity, and recent movements.
 - **Enhanced Search & Sort**: Multi-field text search across title, ID, borrower, department, and location; column-based sorting with direction toggling; server-side pagination limited to 250 entries.
 
 **Section sources**
-- [CirculationView.tsx:1-393](file://src/components/CirculationView.tsx#L1-L393)
+- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
 - [api.ts:1-403](file://src/lib/api.ts#L1-L403)
-- [types.ts:1-281](file://src/types.ts#L1-L281)
+- [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
 - [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
-- [server.ts:1-2462](file://server.ts#L1-L2462)
+- [server.ts:1-2803](file://server.ts#L1-L2803)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 ## Architecture Overview
 The Circulation View follows a layered architecture with enhanced search and sort capabilities:
@@ -109,7 +114,7 @@ The Circulation View follows a layered architecture with enhanced search and sor
 - Service layer: api.ts encapsulates HTTP calls with query parameter building for search and sort operations.
 - Domain layer: types.ts defines data contracts used across UI and services.
 - Query layer: listQuery.ts and listSort.ts provide centralized search and sort logic shared between client and server.
-- Persistence layer: server.ts uses SQLite via better-sqlql3 to store binders, locations, categories, circulation logs, audits, and reports with search and sort support.
+- Persistence layer: server.ts uses SQLite via better-sqlql3 to store binders, locations, categories, circulation logs, audits, and reports with search and sort support. **Updated**: Database schema now supports the 'categorized' action type through migration 005.
 
 ```mermaid
 sequenceDiagram
@@ -165,6 +170,7 @@ Movement ledger:
 - Filters logs by action using getCirculationLogs with search and sort parameters
 - Displays formatted timestamps and human-readable movement labels
 - Supports searching across binder code, title, actor name, department, notes, and action
+- **Updated**: Action filter dropdown now includes 'categorized' option for Category Changed events
 
 Error handling:
 - Loading states for logs with request sequence validation
@@ -195,7 +201,7 @@ DisplayResults --> End
 - [CirculationView.tsx:134-136](file://src/components/CirculationView.tsx#L134-L136)
 
 **Section sources**
-- [CirculationView.tsx:1-393](file://src/components/CirculationView.tsx#L1-L393)
+- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
 - [imageUtils.ts:438-456](file://src/lib/imageUtils.ts#L438-L456)
 
 ### BinderDetailDrawer Component
@@ -273,6 +279,7 @@ Key circulation-related methods:
 - getCirculationLogs: GET /api/circulation with optional action filter, search term, sortBy field, and sortDir direction
 - getBinderById: GET /api/binders/:id returning binder and logs
 - getBinders: GET /api/binders with search, status, category, location, cabinet, overdueOnly, sorting
+- **Updated**: bulkCategory: POST /api/binders/bulk-category for bulk category reassignment with 'categorized' action logging
 
 Error handling:
 - Centralized request wrapper throws errors for non-ok responses
@@ -288,7 +295,7 @@ Error handling:
 ### Types and Utilities
 Types:
 - BinderStatus: available, borrowed, relocated, missing
-- CirculationAction: indexed, pulled_out, borrowed, returned, relocated, audited, marked_missing
+- CirculationAction: indexed, pulled_out, borrowed, returned, relocated, audited, marked_missing, **updated**: categorized
 - Binder: comprehensive binder model including status, borrower, due date, location info
 - CirculationLog: movement event with actor, department, locations, due date, notes
 - ReportsSummary: totals, byCategory, byCabinet, recentMovements
@@ -299,7 +306,7 @@ Utilities:
 
 **Section sources**
 - [types.ts:1-104](file://src/types.ts#L1-L104)
-- [types.ts:255-281](file://src/types.ts#L255-L281)
+- [types.ts:255-282](file://src/types.ts#L255-L282)
 - [imageUtils.ts:438-456](file://src/lib/imageUtils.ts#L438-L456)
 
 ### Server-Side Circulation Logic
@@ -309,6 +316,7 @@ Endpoints:
 - GET /api/binders/:id: Returns binder and its circulation timeline
 - GET /api/binders/by-qr/:token: Lookup by QR token or binder code, includes logs
 - GET /api/reports: Aggregates totals, category counts, cabinet capacity, and recent movements
+- **Updated**: POST /api/binders/bulk-category: Bulk category reassignment with 'categorized' action logging
 
 Validation and transactions:
 - Action validation ensures only allowed actions are processed
@@ -326,12 +334,19 @@ Overdue calculation:
 - Case-insensitive sorting with COLLATE NOCASE
 - Pagination limited to 250 most recent entries
 
+**Database Schema Update**:
+- Migration 005-circulation-log-actions.ts adds 'categorized' to the CHECK constraint for circulation_logs.action
+- Table rebuild required due to SQLite limitations with CHECK constraints
+- Maintains backward compatibility with existing circulation log data
+
 **Section sources**
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
 - [server.ts:2041-2112](file://server.ts#L2041-L2112)
 - [server.ts:2027-2067](file://server.ts#L2027-L2067)
 - [server.ts:1085-1125](file://server.ts#L1085-L1125)
 - [server.ts:2309-2393](file://server.ts#L2309-L2393)
+- [server.ts:2100-2159](file://server.ts#L2100-L2159)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 ## Search and Sort Capabilities
 
@@ -434,6 +449,7 @@ Component dependencies:
 - BinderDetailDrawer depends on api.getBinderById, api.circulateBinder, api.updateBinder, types.Binder, types.CirculationLog, imageUtils.formatShortDateTime
 - api.ts depends on types for request/response shapes
 - server.ts implements all endpoints consumed by api.ts with search and sort support
+- **Updated**: Migration 005-circulation-log-actions.ts extends database schema to support 'categorized' action
 
 Runtime coupling:
 - UI components are decoupled from persistence via api.ts
@@ -459,29 +475,32 @@ API --> SERVER["server.ts"]
 CV --> UTILS["imageUtils.ts"]
 BDD --> UTILS
 LISTSORT --> SERVER
+MIGRATION["005-circulation-log-actions.ts"] --> SERVER
 ```
 
 **Diagram sources**
-- [CirculationView.tsx:1-393](file://src/components/CirculationView.tsx#L1-L393)
+- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
 - [api.ts:1-403](file://src/lib/api.ts#L1-L403)
-- [types.ts:1-281](file://src/types.ts#L1-L281)
+- [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
 - [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
-- [server.ts:1-2462](file://server.ts#L1-L2462)
+- [server.ts:1-2803](file://server.ts#L1-L2803)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 **Section sources**
-- [CirculationView.tsx:1-393](file://src/components/CirculationView.tsx#L1-L393)
+- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
 - [api.ts:1-403](file://src/lib/api.ts#L1-L403)
-- [types.ts:1-281](file://src/types.ts#L1-L281)
+- [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
 - [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
-- [server.ts:1-2462](file://server.ts#L1-L2462)
+- [server.ts:1-2803](file://server.ts#L1-L2803)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 ## Performance Considerations
 - Movement ledger limits results to 250 entries to avoid large payloads
@@ -490,12 +509,13 @@ LISTSORT --> SERVER
 - Filtering by action reduces network payload and improves UI performance
 - **Enhanced Performance**: Client-side search and sort for immediate feedback; server-side search and sort for large datasets; debounced API calls with request sequence validation; efficient SQL queries with proper indexing and JOIN optimization
 - Search and sort state management prevents unnecessary re-renders with useMemo and useCallback patterns
+- **Updated**: Database migration optimizes circulation_logs table structure while maintaining backward compatibility
 
 [No sources needed since this section provides general guidance]
 
 ## Troubleshooting Guide
 Common issues and resolutions:
-- Invalid circulation action: Ensure action is one of pulled_out, borrowed, returned, relocated, marked_missing
+- Invalid circulation action: Ensure action is one of pulled_out, borrowed, returned, relocated, marked_missing, **updated**: categorized
 - Missing borrower name: Borrowing requires actorName; provide a valid name
 - Target location required: Relocation requires a valid targetLocationId
 - Network errors: Check server connectivity and response status; api.ts throws descriptive errors
@@ -503,6 +523,7 @@ Common issues and resolutions:
 - **Search not working**: Verify search terms match expected fields; check case sensitivity; ensure proper field mapping in matchesSearch
 - **Sort not working**: Confirm sort keys exist in CIRCULATION_SORT_COLUMNS; verify SQL expressions are correct; check server whitelist validation
 - **Performance issues**: Monitor API response times; check for excessive re-renders; validate search query complexity
+- **Categorized action not appearing**: Ensure migration 005-circulation-log-actions.ts has been applied; verify database schema supports 'categorized' action type
 
 Debugging steps:
 - Inspect browser console for API errors and network requests
@@ -510,6 +531,7 @@ Debugging steps:
 - Confirm circulation_logs entries are created after actions
 - Use GET /api/circulation with various parameters to test search and sort functionality
 - Check server logs for SQL query execution and performance metrics
+- **Updated**: Verify bulk category reassignment endpoint returns 'categorized' action logs
 
 **Section sources**
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
@@ -518,8 +540,9 @@ Debugging steps:
 - [imageUtils.ts:438-456](file://src/lib/imageUtils.ts#L438-L456)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 ## Conclusion
-The Circulation View provides a robust, user-friendly interface for managing binder circulation workflows with comprehensive search and sort capabilities. It supports check-in/check-out, due date tracking, borrower attribution, and a comprehensive audit trail. Integration with the binder registry ensures real-time status updates, while server-side validations and transactions maintain data integrity. **Enhanced Features**: The new search and sort system enables efficient data exploration through multi-field text search, column-based sorting with direction control, and centralized query logic shared between client and server. Reporting endpoints enable analytics on inventory, categories, cabinets, and recent movements. Future enhancements could include pagination for logs, advanced notifications for overdue items, expanded reporting filters, and additional search operators for more precise filtering.
+The Circulation View provides a robust, user-friendly interface for managing binder circulation workflows with comprehensive search and sort capabilities. It supports check-in/check-out, due date tracking, borrower attribution, and a comprehensive audit trail. Integration with the binder registry ensures real-time status updates, while server-side validations and transactions maintain data integrity. **Enhanced Features**: The new search and sort system enables efficient data exploration through multi-field text search, column-based sorting with direction control, and centralized query logic shared between client and server. Reporting endpoints enable analytics on inventory, categories, cabinets, and recent movements. **Updated**: The addition of the 'categorized' action type supports bulk category reassignment operations, expanding the circulation workflow to include category management with full audit trail logging. Future enhancements could include pagination for logs, advanced notifications for overdue items, expanded reporting filters, additional search operators for more precise filtering, and enhanced category management features.
 
 [No sources needed since this section summarizes without analyzing specific files]

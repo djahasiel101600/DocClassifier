@@ -8,6 +8,7 @@
 - [002-ocr-document-schemas.ts](file://migrations/002-ocr-document-schemas.ts)
 - [003-engine-runs.ts](file://migrations/003-engine-runs.ts)
 - [004-field-corrections.ts](file://migrations/004-field-corrections.ts)
+- [005-circulation-log-actions.ts](file://migrations/005-circulation-log-actions.ts)
 - [package.json](file://package.json)
 </cite>
 
@@ -42,8 +43,9 @@ F --> C
 F --> D
 F --> G["003-engine-runs.ts"]
 F --> H["004-field-corrections.ts"]
-I["SQLite DB<br/>schema_migrations table"] -. tracks .-> B
-I -. tracks .-> F
+F --> I["005-circulation-log-actions.ts"]
+J["SQLite DB<br/>schema_migrations table"] -. tracks .-> B
+J -. tracks .-> F
 ```
 
 **Diagram sources**
@@ -53,6 +55,7 @@ I -. tracks .-> F
 - [002-ocr-document-schemas.ts:1-46](file://migrations/002-ocr-document-schemas.ts#L1-L46)
 - [003-engine-runs.ts:1-39](file://migrations/003-engine-runs.ts#L1-L39)
 - [004-field-corrections.ts:1-32](file://migrations/004-field-corrections.ts#L1-L32)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 **Section sources**
 - [migrate.ts:1-45](file://migrate.ts#L1-L45)
@@ -155,7 +158,7 @@ Record --> Loop
 At startup, the server:
 - Opens the database and enables WAL and foreign keys
 - Ensures the schema_migrations table exists
-- Applies migrations 001 and 002 inline, then iterates through 003 and 004
+- Applies migrations 001 and 002 inline, then iterates through 003, 004, and 005
 - Wraps each migration in a transaction and records its id after success
 
 ```mermaid
@@ -169,7 +172,7 @@ Apply001 --> |Yes| Apply002
 Mark001 --> Apply002{"002 applied?"}
 Apply002 --> |No| Run002["Run 002 up()"]
 Run002 --> Mark002["Mark 002 applied"]
-Apply002 --> |Yes| Iterate["Iterate 003..004"]
+Apply002 --> |Yes| Iterate["Iterate 003..005"]
 Mark002 --> Iterate
 Iterate --> Next{"Next migration?"}
 Next --> |No| Ready(["Serve APIs"])
@@ -191,12 +194,14 @@ Each migration module exports an up(db) function that performs schema evolution.
 - Initial schema creation with tables, constraints, and indexes
 - Adding columns and creating new tables for OCR document schemas
 - Creating engine runs and field corrections tables with appropriate indexes
+- **Updated**: Extending circulation_logs table CHECK constraint to accept 'categorized' action type with proper indexing for performance optimization
 
 Best practices demonstrated:
 - Use CREATE TABLE IF NOT EXISTS and ALTER TABLE ADD COLUMN where applicable
 - Add constraints (CHECK, UNIQUE, REFERENCES) to enforce data integrity
 - Create indexes for query performance
 - Seed built-in data using prepared statements
+- **Updated**: Handle CHECK constraint modifications through table rebuild when SQLite cannot alter constraints in place
 
 ```mermaid
 classDiagram
@@ -212,9 +217,13 @@ class Migration_003 {
 class Migration_004 {
 +up(db) void
 }
+class Migration_005 {
++up(db) void
+}
 Migration_001 <|-- Migration_002 : "evolution"
 Migration_002 <|-- Migration_003 : "adds engine_runs"
 Migration_003 <|-- Migration_004 : "adds field_corrections"
+Migration_004 <|-- Migration_005 : "extends circulation_logs CHECK constraint"
 ```
 
 **Diagram sources**
@@ -222,12 +231,14 @@ Migration_003 <|-- Migration_004 : "adds field_corrections"
 - [002-ocr-document-schemas.ts:1-46](file://migrations/002-ocr-document-schemas.ts#L1-L46)
 - [003-engine-runs.ts:1-39](file://migrations/003-engine-runs.ts#L1-L39)
 - [004-field-corrections.ts:1-32](file://migrations/004-field-corrections.ts#L1-L32)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 **Section sources**
 - [001-initial-schema.ts:1-101](file://migrations/001-initial-schema.ts#L1-L101)
 - [002-ocr-document-schemas.ts:1-46](file://migrations/002-ocr-document-schemas.ts#L1-L46)
 - [003-engine-runs.ts:1-39](file://migrations/003-engine-runs.ts#L1-L39)
 - [004-field-corrections.ts:1-32](file://migrations/004-field-corrections.ts#L1-L32)
+- [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 ## Dependency Analysis
 - Both CLI and server import migration modules directly by filename and call their up functions.
@@ -243,6 +254,7 @@ REG --> M1["001-initial-schema.ts"]
 REG --> M2["002-ocr-document-schemas.ts"]
 REG --> M3["003-engine-runs.ts"]
 REG --> M4["004-field-corrections.ts"]
+REG --> M5["005-circulation-log-actions.ts"]
 REG --> DB["schema_migrations"]
 ```
 
@@ -259,6 +271,7 @@ REG --> DB["schema_migrations"]
 - Foreign keys are enforced to maintain referential integrity.
 - Indexes are created on frequently queried columns to optimize reads.
 - Migrations are wrapped in transactions to avoid partial state and allow atomic rollbacks on failure.
+- **Updated**: New migration includes proper indexing on circulation_logs.binder_id for improved query performance.
 
 [No sources needed since this section provides general guidance]
 
@@ -268,12 +281,14 @@ Common issues and resolutions:
 - Duplicate migration attempts: The system checks for existing entries before applying; ensure no manual edits to schema_migrations occurred.
 - Data integrity errors: Constraints such as CHECK and FOREIGN KEY will fail fast; inspect the error message and adjust migration SQL accordingly.
 - Environment-specific paths: Confirm DB_PATH is set correctly when running outside the default data directory.
+- **Updated**: CHECK constraint modifications require table rebuild; ensure sufficient disk space and test migrations on staging first.
 
 Operational tips:
 - Always test migrations against a copy of production data.
 - Keep migrations small and focused on a single change.
 - Avoid destructive operations without backups.
 - Use prepared statements for seeding data to prevent injection and improve performance.
+- **Updated**: When modifying CHECK constraints, plan for table rebuild operations and potential downtime.
 
 **Section sources**
 - [migrate.ts:1-45](file://migrate.ts#L1-L45)
@@ -305,11 +320,13 @@ The migration system is intentionally simple and explicit: a registry of migrati
 - Use CHECK constraints to validate data at insert/update time.
 - Seed reference data using prepared statements to ensure consistency.
 - Validate downstream code compatibility before applying breaking changes.
+- **Updated**: When modifying CHECK constraints, use table rebuild pattern as demonstrated in migration 005 to handle SQLite limitations.
 
 **Section sources**
 - [002-ocr-document-schemas.ts:12-45](file://migrations/002-ocr-document-schemas.ts#L12-L45)
 - [003-engine-runs.ts:11-38](file://migrations/003-engine-runs.ts#L11-L38)
 - [004-field-corrections.ts:12-31](file://migrations/004-field-corrections.ts#L12-L31)
+- [005-circulation-log-actions.ts:9-37](file://migrations/005-circulation-log-actions.ts#L9-L37)
 
 ### Rollback Scenarios
 - There is no automatic rollback mechanism in place.
@@ -319,6 +336,7 @@ The migration system is intentionally simple and explicit: a registry of migrati
   - Test the revert migration on a staging copy
   - Verify application behavior after revert
 - Document the revert steps and communicate with stakeholders.
+- **Updated**: For CHECK constraint modifications, create a migration that recreates the table with the original constraint values.
 
 [No sources needed since this section provides general guidance]
 
@@ -332,6 +350,7 @@ The migration system is intentionally simple and explicit: a registry of migrati
   - Run migrations before starting the server
   - Monitor logs for migration completion messages
   - Validate schema_migrations reflects expected versions
+- **Updated**: For migrations involving table rebuilds (like 005), schedule maintenance windows and monitor disk usage during deployment.
 
 **Section sources**
 - [package.json:6-15](file://package.json#L6-L15)
@@ -345,6 +364,7 @@ The migration system is intentionally simple and explicit: a registry of migrati
 - Avoid long-running DDL on large tables during peak hours
 - Test migrations against realistic datasets
 - Log meaningful messages for observability
+- **Updated**: When modifying CHECK constraints, use table rebuild pattern and include proper indexing for performance optimization
 
 [No sources needed since this section provides general guidance]
 
@@ -354,5 +374,6 @@ The migration system is intentionally simple and explicit: a registry of migrati
 - Insert sample data and verify constraints and queries behave as expected
 - Simulate upgrades by applying subsequent migrations in sequence
 - Include negative cases to confirm validation and error handling
+- **Updated**: Test CHECK constraint modifications thoroughly, especially for table rebuild scenarios
 
 [No sources needed since this section provides general guidance]

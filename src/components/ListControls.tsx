@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Search, X } from 'lucide-react';
 import { SortDir } from '../lib/listQuery';
 
@@ -6,6 +6,7 @@ interface ListToolbarProps {
   query: string;
   onQueryChange: (value: string) => void;
   placeholder?: string;
+  ariaLabel?: string;
   inputWidthClass?: string;
   shown: number;
   total: number;
@@ -17,7 +18,8 @@ interface ListToolbarProps {
 export function ListToolbar({
   query,
   onQueryChange,
-  placeholder = 'Search...',
+  placeholder = 'Search…',
+  ariaLabel = 'Search list',
   inputWidthClass = 'w-52 sm:w-64',
   shown,
   total,
@@ -28,13 +30,21 @@ export function ListToolbar({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative">
-        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <Search
+          className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+          aria-hidden="true"
+        />
         <input
           type="text"
+          name="list-search"
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={placeholder}
-          className={`${inputWidthClass} pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-orange-500`}
+          aria-label={ariaLabel}
+          autoComplete="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          className={`${inputWidthClass} pl-8 pr-7 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 bg-white border border-slate-200 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500`}
         />
         {query && (
           <button
@@ -43,7 +53,7 @@ export function ListToolbar({
             className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
             aria-label="Clear search"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         )}
       </div>
@@ -60,7 +70,7 @@ export function ListToolbar({
           onClick={onClearFilters}
           className="text-xs text-orange-700 hover:text-orange-800 font-medium"
         >
-          Clear filters
+          Clear Filters
         </button>
       )}
     </div>
@@ -109,12 +119,12 @@ export function SortableTh({
         )}
         {active ? (
           sortDir === 'asc' ? (
-            <ArrowUp className="w-3 h-3" />
+            <ArrowUp className="w-3 h-3" aria-hidden="true" />
           ) : (
-            <ArrowDown className="w-3 h-3" />
+            <ArrowDown className="w-3 h-3" aria-hidden="true" />
           )
         ) : (
-          <ArrowUpDown className="w-3 h-3 text-slate-300" />
+          <ArrowUpDown className="w-3 h-3 text-slate-300" aria-hidden="true" />
         )}
       </button>
     </th>
@@ -143,14 +153,19 @@ export function SortSelect({
   onDirToggle,
   label = 'Sort',
 }: SortSelectProps) {
+  const selectId = useId();
   return (
     <div className="flex items-end gap-1.5">
       <div>
-        <label className="block text-[11px] font-medium text-slate-500 mb-1">{label}</label>
+        <label htmlFor={selectId} className="block text-[11px] font-medium text-slate-500 mb-1">
+          {label}
+        </label>
         <select
+          id={selectId}
+          name="sort-by"
           value={sortBy}
           onChange={(e) => onSortChange(e.target.value)}
-          className="px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+          className="px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
         >
           {options.map((option) => (
             <option key={option.key} value={option.key}>
@@ -166,7 +181,11 @@ export function SortSelect({
         title={`Sort ${sortDir === 'asc' ? 'descending' : 'ascending'}`}
         aria-label={`Sort ${sortDir === 'asc' ? 'descending' : 'ascending'}`}
       >
-        {sortDir === 'asc' ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
+        {sortDir === 'asc' ? (
+          <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+        ) : (
+          <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+        )}
         <span>{sortDir === 'asc' ? 'Asc' : 'Desc'}</span>
       </button>
     </div>
@@ -193,13 +212,20 @@ export function FilterSelect({
   onChange,
   className = '',
 }: FilterSelectProps) {
+  const selectId = useId();
+  const selectName =
+    label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'list-filter';
   return (
     <div className={className}>
-      <label className="block text-[11px] font-medium text-slate-500 mb-1">{label}</label>
+      <label htmlFor={selectId} className="block text-[11px] font-medium text-slate-500 mb-1">
+        {label}
+      </label>
       <select
+        id={selectId}
+        name={selectName}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+        className="px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -234,6 +260,8 @@ function FilterPopover({
 }: FilterPopoverProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -243,7 +271,10 @@ function FilterPopover({
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('touchstart', onPointerDown);
@@ -258,11 +289,13 @@ function FilterPopover({
   return (
     <div ref={rootRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={ariaLabel}
         aria-expanded={open}
-        aria-haspopup="true"
+        aria-haspopup="dialog"
+        aria-controls={open ? panelId : undefined}
         title={ariaLabel}
         className={`inline-flex w-full max-w-[150px] items-center justify-between gap-1 rounded border px-1.5 py-1 text-left text-[10px] leading-tight transition-colors ${
           active
@@ -275,7 +308,10 @@ function FilterPopover({
       </button>
       {open && (
         <div
-          className={`absolute left-0 top-full z-40 mt-1 ${widthClass} rounded-md border border-slate-200 bg-white p-2 text-[11px] text-slate-700 shadow-lg`}
+          id={panelId}
+          role="dialog"
+          aria-label={ariaLabel}
+          className={`absolute left-0 top-full z-40 mt-1 ${widthClass} overscroll-contain rounded-md border border-slate-200 bg-white p-2 text-[11px] text-slate-700 shadow-lg`}
         >
           {children(() => setOpen(false))}
         </div>
@@ -289,23 +325,31 @@ interface TextColumnFilterProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  name?: string;
 }
 
 export function TextColumnFilter({
   ariaLabel,
   value,
   onChange,
-  placeholder = 'Filter...',
+  placeholder = 'Filter…',
+  name,
 }: TextColumnFilterProps) {
+  const inputName =
+    name ??
+    (ariaLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'column-filter');
   return (
     <div className="relative">
       <input
         type="text"
+        name={inputName}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={ariaLabel}
         placeholder={placeholder}
-        className={`w-full max-w-[150px] rounded border px-1.5 py-1 pr-5 text-[10px] leading-tight focus:outline-none focus:ring-1 focus:ring-orange-500 ${
+        autoComplete="off"
+        spellCheck={false}
+        className={`w-full max-w-[150px] rounded border px-1.5 py-1 pr-5 text-[10px] leading-tight placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
           value.trim()
             ? 'border-orange-300 bg-orange-50/60 text-orange-950'
             : 'border-slate-200 bg-white text-slate-700'
@@ -318,7 +362,7 @@ export function TextColumnFilter({
           aria-label={`Clear ${ariaLabel}`}
           className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
         >
-          <X className="h-3 w-3" />
+          <X className="h-3 w-3" aria-hidden="true" />
         </button>
       )}
     </div>
@@ -332,6 +376,7 @@ interface PrefixExactColumnFilterProps {
   mode: TextMatchMode;
   onModeChange: (mode: TextMatchMode) => void;
   placeholder?: string;
+  name?: string;
 }
 
 export function PrefixExactColumnFilter({
@@ -340,18 +385,25 @@ export function PrefixExactColumnFilter({
   onChange,
   mode,
   onModeChange,
-  placeholder = 'Starts with...',
+  placeholder = 'Starts with…',
+  name,
 }: PrefixExactColumnFilterProps) {
+  const inputName =
+    name ??
+    (ariaLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'column-filter');
   return (
     <div className="flex max-w-[190px] items-center gap-1">
       <div className="relative min-w-0 flex-1">
         <input
           type="text"
+          name={inputName}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           aria-label={ariaLabel}
-          placeholder={mode === 'exact' ? 'Exact value...' : placeholder}
-          className={`w-full rounded border px-1.5 py-1 pr-5 text-[10px] leading-tight focus:outline-none focus:ring-1 focus:ring-orange-500 ${
+          placeholder={mode === 'exact' ? 'Exact value…' : placeholder}
+          autoComplete="off"
+          spellCheck={false}
+          className={`w-full rounded border px-1.5 py-1 pr-5 text-[10px] leading-tight placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${
             value.trim()
               ? 'border-orange-300 bg-orange-50/60 text-orange-950'
               : 'border-slate-200 bg-white text-slate-700'
@@ -364,7 +416,7 @@ export function PrefixExactColumnFilter({
             aria-label={`Clear ${ariaLabel}`}
             className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
           >
-            <X className="h-3 w-3" />
+            <X className="h-3 w-3" aria-hidden="true" />
           </button>
         )}
       </div>
@@ -440,9 +492,9 @@ export function MultiSelectFilter({
               </button>
             )}
           </div>
-          <div className="max-h-56 space-y-0.5 overflow-y-auto">
+          <div className="max-h-56 space-y-0.5 overflow-y-auto overscroll-contain">
             {options.length === 0 ? (
-              <div className="px-1 py-1 text-slate-400">No options</div>
+              <div className="px-1 py-1 text-slate-400">No Options</div>
             ) : (
               options.map((option) => (
                 <label
@@ -453,7 +505,7 @@ export function MultiSelectFilter({
                     type="checkbox"
                     checked={selected.includes(option.value)}
                     onChange={() => toggle(option.value)}
-                    className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
+                    className="h-3.5 w-3.5 shrink-0 rounded border-slate-300 accent-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-1"
                   />
                   <span className="flex-1 truncate" title={option.label}>
                     {option.label}
@@ -507,18 +559,22 @@ export function DateRangeFilter({
             <span className="mb-0.5 block font-medium text-slate-500">{fromLabel}</span>
             <input
               type="date"
+              name="date-from"
               value={fromValue}
               onChange={(e) => onFromChange(e.target.value)}
-              className="w-full rounded border border-slate-200 px-1.5 py-1 text-[11px]"
+              autoComplete="off"
+              className="w-full rounded border border-slate-200 px-1.5 py-1 text-[11px] text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             />
           </label>
           <label className="block">
             <span className="mb-0.5 block font-medium text-slate-500">{toLabel}</span>
             <input
               type="date"
+              name="date-to"
               value={toValue}
               onChange={(e) => onToChange(e.target.value)}
-              className="w-full rounded border border-slate-200 px-1.5 py-1 text-[11px]"
+              autoComplete="off"
+              className="w-full rounded border border-slate-200 px-1.5 py-1 text-[11px] text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             />
           </label>
           <div className="flex justify-between">
@@ -688,7 +744,7 @@ export function FilterSummaryBar({
         onClick={onClearAll}
         className="text-xs font-medium text-orange-700 hover:text-orange-800"
       >
-        Clear all
+        Clear All
       </button>
     </div>
   );

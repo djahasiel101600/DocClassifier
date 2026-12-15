@@ -1,0 +1,1 @@
+Top-level monorepo that composes the Express/React application and the standalone PaddleOCR FastAPI engine into a single Docker Compose deployment sharing dataset volumes and environment-driven configuration.

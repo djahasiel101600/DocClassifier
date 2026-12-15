@@ -48,6 +48,8 @@ const LOAN_ACCESSORS = {
   dueDate: (b: Binder) => b.dueDate,
 };
 
+const INITIAL_VISIBLE_ROWS = 50;
+
 function circulationDefaultDir(key: string): SortDir {
   const meta = (CIRCULATION_SORT_COLUMNS as Record<string, { defaultDir: SortDir }>)[key];
   return meta?.defaultDir ?? 'desc';
@@ -67,6 +69,8 @@ export function CirculationView({
   const [loanQuery, setLoanQuery] = useState('');
   const [loanSort, setLoanSort] = useState<SortState>({ by: 'dueDate', dir: 'asc' });
   const [returningId, setReturningId] = useState<number | null>(null);
+  const [visibleLoanCount, setVisibleLoanCount] = useState(INITIAL_VISIBLE_ROWS);
+  const [visibleLogCount, setVisibleLogCount] = useState(INITIAL_VISIBLE_ROWS);
   const logRequestSeqRef = useRef(0);
 
   const borrowedBinders = useMemo(
@@ -131,6 +135,19 @@ export function CirculationView({
     return sortRows(filtered, loanSort.by, loanSort.dir, LOAN_ACCESSORS);
   }, [loanBase, loanQuery, loanSort]);
 
+  const visibleLoans = activeLoans.slice(0, visibleLoanCount);
+  const remainingLoans = Math.max(0, activeLoans.length - visibleLoans.length);
+  const visibleLogs = useMemo(() => logs.slice(0, visibleLogCount), [logs, visibleLogCount]);
+  const remainingLogs = Math.max(0, logs.length - visibleLogs.length);
+
+  useEffect(() => {
+    setVisibleLoanCount(INITIAL_VISIBLE_ROWS);
+  }, [activeLoans]);
+
+  useEffect(() => {
+    setVisibleLogCount(INITIAL_VISIBLE_ROWS);
+  }, [logs]);
+
   const handleLoanSort = (column: string) => {
     setLoanSort((prev) => flipSort(prev, column, LOAN_SORT_DEFAULTS[column] ?? 'asc'));
   };
@@ -149,9 +166,9 @@ export function CirculationView({
         <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
             {mode === 'overdue' ? (
-              <AlertTriangle className="w-4 h-4 text-red-600" />
+              <AlertTriangle className="w-4 h-4 text-red-600" aria-hidden="true" />
             ) : (
-              <History className="w-4 h-4 text-orange-600" />
+              <History className="w-4 h-4 text-orange-600" aria-hidden="true" />
             )}
             <span>
               {mode === 'overdue'
@@ -168,7 +185,8 @@ export function CirculationView({
           <ListToolbar
             query={loanQuery}
             onQueryChange={setLoanQuery}
-            placeholder="Search title, ID, borrower, shelf..."
+            placeholder="Search title, ID, borrower, shelf…"
+            ariaLabel="Search active loans"
             shown={activeLoans.length}
             total={totalLoans}
             isFiltered={loanQuery.trim() !== ''}
@@ -239,7 +257,7 @@ export function CirculationView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {activeLoans.map((b) => (
+                {visibleLoans.map((b) => (
                   <tr key={b.id} className="hover:bg-slate-50">
                     <td className="px-4 py-2.5">
                       <button
@@ -264,12 +282,25 @@ export function CirculationView({
                         onClick={() => handleQuickReturn(b)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
                       >
-                        <RotateCcw className="w-3 h-3" />
-                        {returningId === b.id ? 'Returning...' : 'Return to Shelf'}
+                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                        {returningId === b.id ? 'Returning…' : 'Return to Shelf'}
                       </button>
                     </td>
                   </tr>
                 ))}
+                {remainingLoans > 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLoanCount((count) => count + INITIAL_VISIBLE_ROWS)}
+                        className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Show More Loans ({remainingLoans} remaining)
+                      </button>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -287,7 +318,8 @@ export function CirculationView({
             <ListToolbar
               query={logSearch}
               onQueryChange={setLogSearch}
-              placeholder="Search ledger (binder, actor, notes)..."
+              placeholder="Search ledger (binder, actor, notes)…"
+              ariaLabel="Search circulation ledger"
               inputWidthClass="w-60 sm:w-72"
               shown={logs.length}
               total={logs.length}
@@ -301,7 +333,7 @@ export function CirculationView({
                 value={actionFilter}
                 onChange={(e) => setActionFilter(e.target.value)}
                 aria-label="Filter ledger by action"
-                className="px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                className="px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               >
                 <option value="">All Actions</option>
                 <option value="indexed">Indexed</option>
@@ -341,8 +373,12 @@ export function CirculationView({
               <tbody className="divide-y divide-slate-100 text-xs">
                 {loadingLogs ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                      Loading circulation history...
+                    <td
+                      colSpan={6}
+                      aria-live="polite"
+                      className="px-4 py-8 text-center text-slate-500"
+                    >
+                      Loading circulation history…
                     </td>
                   </tr>
                 ) : logs.length === 0 ? (
@@ -352,7 +388,7 @@ export function CirculationView({
                     </td>
                   </tr>
                 ) : (
-                  logs.map((log) => (
+                  visibleLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50">
                       <td className="px-4 py-2.5 font-mono tabular-nums text-[11px] text-slate-500 whitespace-nowrap">
                         {formatShortDateTime(log.createdAt)}
@@ -382,6 +418,19 @@ export function CirculationView({
                       </td>
                     </tr>
                   ))
+                )}
+                {!loadingLogs && remainingLogs > 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLogCount((count) => count + INITIAL_VISIBLE_ROWS)}
+                        className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Show More Events ({remainingLogs} remaining)
+                      </button>
+                    </td>
+                  </tr>
                 )}
               </tbody>
             </table>

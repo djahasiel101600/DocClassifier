@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: ""
-title: DocClassifier Monorepo Orchestrator
+title: DocClassifier Monorepo — Express API, React Frontend & PaddleOCR Engine
 scope:
     - README.md
     - .gitignore

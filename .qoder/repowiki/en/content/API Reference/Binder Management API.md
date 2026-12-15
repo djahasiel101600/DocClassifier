@@ -20,7 +20,7 @@
 10. [Appendices](#appendices)
 
 ## Introduction
-This document provides comprehensive API documentation for binder management endpoints. It covers creation, retrieval, updates, deletion, circulation, and batch operations for binders. It also documents OCR-assisted creation flows, filtering and search parameters, request/response schemas, validation rules, error handling, and authentication requirements. Concrete examples illustrate common use cases such as batch creation, searching by QR code or title, updating locations, and managing circulation status.
+This document provides comprehensive API documentation for binder management endpoints. It covers creation, retrieval, updates, deletion, circulation, and batch operations for binders. It also documents OCR-assisted creation flows, filtering and search parameters, request/response schemas, validation rules, error handling, and authentication requirements. Concrete examples illustrate common use cases such as batch creation, searching by QR code or title, updating locations, managing circulation status, and bulk operations for status changes, category reassignment, and loan management.
 
 ## Project Structure
 Binder management is implemented on the server side with Express routes and a SQLite database. The frontend client library defines typed request helpers that call these endpoints.
@@ -45,8 +45,10 @@ Server --> Engine
 - [server.ts:1693-1706](file://server.ts#L1693-L1706)
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
 - [server.ts:1809-1851](file://server.ts#L1809-L1851)
+- [server.ts:1968-2305](file://server.ts#L1968-L2305)
 - [api.ts:161-183](file://src/lib/api.ts#L161-L183)
 - [api.ts:223-296](file://src/lib/api.ts#L223-L296)
+- [api.ts:321-356](file://src/lib/api.ts#L321-L356)
 
 **Section sources**
 - [server.ts:958-1034](file://server.ts#L958-L1034)
@@ -55,8 +57,10 @@ Server --> Engine
 - [server.ts:1693-1706](file://server.ts#L1693-L1706)
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
 - [server.ts:1809-1851](file://server.ts#L1809-L1851)
+- [server.ts:1968-2305](file://server.ts#L1968-L2305)
 - [api.ts:161-183](file://src/lib/api.ts#L161-L183)
 - [api.ts:223-296](file://src/lib/api.ts#L223-L296)
+- [api.ts:321-356](file://src/lib/api.ts#L321-L356)
 
 ## Core Components
 - Binder object model: fields, types, and optional metadata schema.
@@ -65,12 +69,16 @@ Server --> Engine
 - Update endpoint for metadata and location changes.
 - Circulation endpoint for borrowing, returning, relocating, and marking missing.
 - Bulk relocation endpoint for moving multiple binders at once.
+- **New**: Bulk status endpoint for changing status across multiple binders.
+- **New**: Bulk category endpoint for reassigning categories across multiple binders.
+- **New**: Bulk loan endpoint for creating loans across multiple binders.
 - Duplicate detection helper for staged batches.
 
 **Section sources**
 - [types.ts:34-66](file://src/types.ts#L34-L66)
 - [api.ts:32-41](file://src/lib/api.ts#L32-L41)
 - [api.ts:207-296](file://src/lib/api.ts#L207-L296)
+- [api.ts:321-356](file://src/lib/api.ts#L321-L356)
 
 ## Architecture Overview
 The binder API exposes RESTful endpoints backed by SQLite. OCR processing is delegated to an external engine through HTTP calls. Authentication is token-based for training-related endpoints; binder endpoints do not require tokens but rely on application-level authorization.
@@ -96,6 +104,15 @@ API-->>UI : {deleted : true}
 UI->>API : POST /api/binders/ : id/circulate
 API->>DB : Update status/location/borrower/due_date
 API-->>UI : Updated binder
+UI->>API : POST /api/binders/bulk-status
+API->>DB : Bulk status update + logs
+API-->>UI : {updatedCount}
+UI->>API : POST /api/binders/bulk-category
+API->>DB : Bulk category update + logs
+API-->>UI : {updatedCount}
+UI->>API : POST /api/binders/bulk-loan
+API->>DB : Bulk loan creation + logs
+API-->>UI : {updatedCount}
 UI->>API : POST /api/engine/process
 API->>OCR : Process imageBase64
 OCR-->>API : OCR result
@@ -108,6 +125,8 @@ API-->>UI : OCR extraction result
 - [server.ts:1524-1571](file://server.ts#L1524-L1571)
 - [server.ts:1693-1706](file://server.ts#L1693-L1706)
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
+- [server.ts:1809-1851](file://server.ts#L1809-L1851)
+- [server.ts:1968-2305](file://server.ts#L1968-L2305)
 - [server.ts:764-956](file://server.ts#L764-L956)
 
 ## Detailed Component Analysis
@@ -231,7 +250,7 @@ Errors:
 - 500 on internal failure
 
 **Section sources**
-- [server.ts:1234-1403](file://server.ts#L1234-L1403)
+- [server.ts:1234-1403](file://server.ts#L1234-1403)
 - [api.ts:207-221](file://src/lib/api.ts#L207-L221)
 
 ### Update Binder Metadata (PATCH /api/binders/:id)
@@ -349,6 +368,90 @@ Errors:
 - [server.ts:1809-1851](file://server.ts#L1809-L1851)
 - [api.ts:291-296](file://src/lib/api.ts#L291-L296)
 
+### Bulk Status Change (POST /api/binders/bulk-status)
+**New** Changes the status of multiple binders in a transaction. Supports setting binders as available, borrowed, relocated, or missing. Automatically handles location clearing, borrower assignment, and due date management based on the target status.
+
+Request body:
+- binderIds: array of positive integers
+- status: one of available, borrowed, relocated, missing
+- actorName: string; defaults to "Records Desk"
+- department: string; optional
+- dueDate: string; optional
+- notes: string; defaults to "Bulk status change to [status]"
+- targetLocationId: number or null; optional for relocated status
+
+Validation:
+- At least one binder ID required
+- Valid status required
+- Borrower name required when setting status to "borrowed"
+- Target location must exist if provided
+
+Status behavior:
+- available: clears borrower, sets location to previous location or home location
+- borrowed: clears location, sets borrower, department, and due date
+- relocated: sets location to target location, clears borrower
+- missing: clears location, marks as missing
+
+Response:
+- updatedCount: number of binders successfully updated
+
+Errors:
+- 400 if binderIds empty, invalid status, or missing borrower for borrowed status
+- 404 if target location does not exist
+
+**Section sources**
+- [server.ts:1968-2086](file://server.ts#L1968-L2086)
+- [api.ts:321-336](file://src/lib/api.ts#L321-L336)
+
+### Bulk Category Reassignment (POST /api/binders/bulk-category)
+**New** Reassigns the category of multiple binders in a transaction. Can set binders to a specific category or clear their category assignment. Automatically generates appropriate log entries for category changes.
+
+Request body:
+- binderIds: array of positive integers
+- categoryId: number or null; null clears the category
+- actorName: string; defaults to "Records Desk"
+- notes: string; optional
+
+Validation:
+- At least one binder ID required
+- Valid category ID or null required
+- Target category must exist if specified
+
+Response:
+- updatedCount: number of binders successfully updated
+
+Errors:
+- 400 if binderIds empty or invalid category
+- 404 if target category does not exist
+
+**Section sources**
+- [server.ts:2089-2159](file://server.ts#L2089-L2159)
+- [api.ts:338-346](file://src/lib/api.ts#L338-L346)
+
+### Bulk Loan Creation (POST /api/binders/bulk-loan)
+**New** Creates loans for multiple binders in a transaction. Sets binders to borrowed status with the specified borrower, department, and due date. Clears location assignments and creates appropriate circulation log entries.
+
+Request body:
+- binderIds: array of positive integers
+- borrower: string; required
+- department: string; optional
+- dueDate: string; optional
+- notes: string; defaults to "Bulk loan creation"
+
+Validation:
+- At least one binder ID required
+- Borrower name required
+
+Response:
+- updatedCount: number of binders successfully updated
+
+Errors:
+- 400 if binderIds empty or borrower missing
+
+**Section sources**
+- [server.ts:2162-2205](file://server.ts#L2162-L2205)
+- [api.ts:348-356](file://src/lib/api.ts#L348-L356)
+
 ### OCR Cover Processing (POST /api/engine/process)
 Processes a base64-encoded cover image via the OCR engine. Returns extracted fields, suggested category prefix, confidence, metadata schema, and engine run details.
 
@@ -437,6 +540,27 @@ SearchList --> Result
 **Section sources**
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
 
+#### Bulk Operations Workflow
+- Bulk status change: POST /api/binders/bulk-status with binderIds and target status
+- Bulk category reassignment: POST /api/binders/bulk-category with binderIds and categoryId
+- Bulk loan creation: POST /api/binders/bulk-loan with binderIds and borrower information
+
+```mermaid
+flowchart TD
+Selection["Select Multiple Binders"] --> Operation{"Operation Type?"}
+Operation --> |Status| StatusOp["POST /api/binders/bulk-status"]
+Operation --> |Category| CategoryOp["POST /api/binders/bulk-category"]
+Operation --> |Loan| LoanOp["POST /api/binders/bulk-loan"]
+StatusOp --> Validation["Validate Input"]
+CategoryOp --> Validation
+LoanOp --> Validation
+Validation --> Transaction["Execute Transaction"]
+Transaction --> Response["Return updatedCount"]
+```
+
+**Diagram sources**
+- [server.ts:1968-2305](file://server.ts#L1968-L2305)
+
 ## Dependency Analysis
 Binder endpoints depend on:
 - SQLite tables: binders, locations, categories, circulation_logs, reserved_stickers, ocr_document_schemas, engine_runs, field_corrections
@@ -466,11 +590,13 @@ Stickers --> Binders
 - [server.ts:244-262](file://server.ts#L244-L262)
 - [server.ts:1405-1522](file://server.ts#L1405-L1522)
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
+- [server.ts:1968-2305](file://server.ts#L1968-L2305)
 
 **Section sources**
 - [server.ts:244-262](file://server.ts#L244-L262)
 - [server.ts:1405-1522](file://server.ts#L1405-L1522)
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
+- [server.ts:1968-2305](file://server.ts#L1968-L2305)
 
 ## Performance Considerations
 - Batch operations use transactions to ensure consistency and reduce round-trips.
@@ -478,6 +604,7 @@ Stickers --> Binders
 - OCR processing has configurable timeouts and concurrency settings.
 - Sorting and filtering use indexed columns where possible; avoid overly broad LIKE patterns on large datasets.
 - Cover images are stored on disk and served via a safe path handler.
+- **New**: Bulk operations process multiple binders in single transactions for optimal performance.
 
 [No sources needed since this section provides general guidance]
 
@@ -491,14 +618,18 @@ Common errors and resolutions:
 - Metadata validation failed: Ensure keys, types, required fields, and options conform to the active schema.
 - OCR engine timeout: Increase ENGINE_REQUEST_TIMEOUT_MS or retry after transient failures.
 - Duplicate preassigned sticker: Choose unused binder_code or qr_token.
+- **New**: Bulk operation validation errors: Ensure binderIds array is not empty and all required fields are provided.
+- **New**: Status-specific validation: Borrower name required when setting status to "borrowed".
+- **New**: Category validation: Ensure target category exists before bulk reassignment.
 
 **Section sources**
 - [server.ts:1524-1571](file://server.ts#L1524-L1571)
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
 - [server.ts:764-956](file://server.ts#L764-L956)
+- [server.ts:1968-2305](file://server.ts#L1968-L2305)
 
 ## Conclusion
-The binder management API provides robust CRUD operations, OCR-assisted creation, flexible filtering and search, circulation lifecycle management, and batch utilities. Validation and error handling ensure data integrity, while transactions and limits protect performance. Use the documented endpoints and parameters to implement scanning workflows, registry queries, and operational tasks efficiently.
+The binder management API provides robust CRUD operations, OCR-assisted creation, flexible filtering and search, circulation lifecycle management, batch utilities, and comprehensive bulk operations for status changes, category reassignment, and loan management. Validation and error handling ensure data integrity, while transactions and limits protect performance. Use the documented endpoints and parameters to implement scanning workflows, registry queries, operational tasks, and bulk administrative operations efficiently.
 
 [No sources needed since this section summarizes without analyzing specific files]
 
@@ -520,3 +651,4 @@ Most endpoints return JSON with an error field describing the issue. Status code
 - [server.ts:1524-1571](file://server.ts#L1524-L1571)
 - [server.ts:1693-1706](file://server.ts#L1693-L1706)
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
+- [server.ts:1968-2305](file://server.ts#L1968-L2305)

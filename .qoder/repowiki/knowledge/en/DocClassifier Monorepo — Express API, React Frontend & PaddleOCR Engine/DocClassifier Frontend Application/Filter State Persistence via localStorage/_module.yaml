@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: frontend_app/lib_filter_persistence
+title: Filter State Persistence via localStorage
+scope:
+    - src/lib/filterPersistence.ts
+source_files: []
+depends_on: []
+related_to: []

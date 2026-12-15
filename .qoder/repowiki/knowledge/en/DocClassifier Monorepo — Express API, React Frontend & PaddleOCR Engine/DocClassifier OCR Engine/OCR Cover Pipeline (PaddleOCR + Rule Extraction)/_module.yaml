@@ -12,5 +12,4 @@ scope:
     - engine/pipeline.py
 source_files: []
 depends_on: []
-related_to:
-    - path: ocr_engine/api_layer
+related_to: []

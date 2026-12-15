@@ -1,0 +1,3 @@
+- Every `localStorage` access is wrapped in a try/catch so quota/private-mode/storage errors never propagate to callers.
+- Non-browser environments are short-circuited via an early `typeof window === 'undefined'` check before any storage API call.
+- Persisted keys are namespaced under a constant `STORAGE_PREFIX` concatenated with a caller-supplied `viewKey` to keep per-view state isolated.

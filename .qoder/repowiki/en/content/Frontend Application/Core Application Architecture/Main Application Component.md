@@ -6,6 +6,8 @@
 - [Sidebar.tsx](file://src/components/Sidebar.tsx)
 - [QuickFindModal.tsx](file://src/components/QuickFindModal.tsx)
 - [BinderDetailDrawer.tsx](file://src/components/BinderDetailDrawer.tsx)
+- [binderFilters.ts](file://src/lib/binderFilters.ts)
+- [filterPersistence.ts](file://src/lib/filterPersistence.ts)
 - [types.ts](file://src/types.ts)
 - [api.ts](file://src/lib/api.ts)
 </cite>
@@ -22,10 +24,10 @@
 9. [Conclusion](#conclusion)
 
 ## Introduction
-This document explains the main application component that acts as the root container for the registry application. It covers how the component manages state, routes views, loads and filters data, handles errors, optimizes performance, implements keyboard shortcuts, supports responsive layouts, and integrates with the Sidebar, QuickFindModal, and BinderDetailDrawer components.
+This document explains the main application component that acts as the root container for the registry application. It covers how the component manages state, routes views, loads and filters data, handles errors, optimizes performance, implements keyboard shortcuts, supports responsive layouts, and integrates with the Sidebar, QuickFindModal, and BinderDetailDrawer components. The current implementation also persists registry filter state across sessions and applies both server-side query parameters and client-side residual column filters to keep results consistent after mutations or navigation.
 
 ## Project Structure
-The root App component orchestrates navigation, global data stores, and shared UI controls. It renders a sidebar, a top bar with quick find and batch scan actions, a scrollable workspace that switches between feature views, and two overlay components: a modal for quick search and a detail drawer for binder inspection.
+The root App component orchestrates navigation, global data stores, shared UI controls, and a persisted filter model. It renders a sidebar, a top bar with quick find and batch scan actions, a scrollable workspace that switches between feature views, and two overlay components: a modal for quick search and a detail drawer for binder inspection.
 
 ```mermaid
 graph TB
@@ -45,25 +47,29 @@ Workspace --> LabelsView["QrLabelsView"]
 Workspace --> ReportsView["ReportsView"]
 Workspace --> EngineView["EngineView"]
 App --> API["API Layer"]
+App --> FilterLib["Filter Utilities"]
+FilterLib --> BinderFilters["binderFilters.ts"]
+FilterLib --> Persistence["filterPersistence.ts"]
 API --> Server["Backend Endpoints"]
 ```
 
 **Diagram sources**
-- [App.tsx:20-32](file://src/App.tsx#L20-L32)
-- [App.tsx:34-147](file://src/App.tsx#L34-L147)
-- [App.tsx:149-327](file://src/App.tsx#L149-L327)
-- [Sidebar.tsx:16-27](file://src/components/Sidebar.tsx#L16-L27)
-- [api.ts:161-173](file://src/lib/api.ts#L161-L173)
+- [App.tsx:1-391](file://src/App.tsx#L1-L391)
+- [binderFilters.ts:1-207](file://src/lib/binderFilters.ts#L1-L207)
+- [filterPersistence.ts:1-30](file://src/lib/filterPersistence.ts#L1-L30)
+- [Sidebar.tsx:1-189](file://src/components/Sidebar.tsx#L1-L189)
+- [api.ts:1-394](file://src/lib/api.ts#L1-L394)
 
 **Section sources**
-- [App.tsx:1-328](file://src/App.tsx#L1-L328)
+- [App.tsx:1-391](file://src/App.tsx#L1-L391)
 - [Sidebar.tsx:1-189](file://src/components/Sidebar.tsx#L1-L189)
 - [api.ts:1-394](file://src/lib/api.ts#L1-L394)
 
 ## Core Components
 - Root container: App
-  - Manages active view, mobile menu state, core data stores, filter state, modal/drawer state, and global keyboard shortcuts.
-  - Provides reference data loading and filtered binder loading strategies.
+  - Manages active view, mobile menu state, core data stores, registry filter state, modal/drawer state, and global keyboard shortcuts.
+  - Persists registry filters to localStorage and normalizes them on load.
+  - Provides reference data loading and filtered binder loading strategies that include both server-side query parameters and client-side residual column filters.
   - Computes derived counts for borrowed and overdue binders.
   - Renders Sidebar, top bar, workspace view router, QuickFindModal, and BinderDetailDrawer.
 
@@ -84,13 +90,13 @@ API --> Server["Backend Endpoints"]
   - Offers delete confirmation and label printing integration.
 
 **Section sources**
-- [App.tsx:34-147](file://src/App.tsx#L34-L147)
+- [App.tsx:62-391](file://src/App.tsx#L62-L391)
 - [Sidebar.tsx:16-84](file://src/components/Sidebar.tsx#L16-L84)
 - [QuickFindModal.tsx:14-48](file://src/components/QuickFindModal.tsx#L14-L48)
 - [BinderDetailDrawer.tsx:21-97](file://src/components/BinderDetailDrawer.tsx#L21-L97)
 
 ## Architecture Overview
-The App component is the central orchestrator. It holds global state, performs data fetching, computes derived metrics, and delegates rendering to specialized views. Navigation is driven by a typed NavSection enum and a VIEW_TITLES mapping that provides human-readable titles for the breadcrumb.
+The App component is the central orchestrator. It holds global state, performs data fetching, computes derived metrics, delegates rendering to specialized views, and coordinates persistent filter state through dedicated utilities. Navigation is driven by a typed NavSection enum and a VIEW_TITLES mapping that provides human-readable titles for the breadcrumb.
 
 ```mermaid
 classDiagram
@@ -107,6 +113,7 @@ class App {
 +statusFilter : string
 +categoryFilter : number|''
 +cabinetFilter : string
++columnFilters : BinderColumnFilters
 +sortBy : string
 +sortDir : 'asc'|'desc'
 +quickFindOpen : boolean
@@ -117,6 +124,25 @@ class App {
 +refreshAll()
 +handleSortChange(col)
 +handleOpenPrintLabels(binders)
+}
+class BinderColumnFilters {
++title : string
++binderCode : string
++binderCodeMode : PrefixMatchMode
++qrToken : string
++qrTokenMode : PrefixMatchMode
++statuses : string[]
++categoryIds : number[]
++cabinets : string[]
++shelves : string[]
++dateCoverage : string
++dueDateAfter : string
++dueDateBefore : string
++borrower : string
++createdAtAfter : string
++createdAtBefore : string
++updatedAtAfter : string
++updatedAtBefore : string
 }
 class Sidebar {
 +activeView : NavSection
@@ -144,10 +170,12 @@ App --> Sidebar : "renders"
 App --> QuickFindModal : "renders"
 App --> BinderDetailDrawer : "renders"
 App --> api : "uses"
+App --> BinderColumnFilters : "persists and applies"
 ```
 
 **Diagram sources**
-- [App.tsx:34-147](file://src/App.tsx#L34-L147)
+- [App.tsx:62-391](file://src/App.tsx#L62-L391)
+- [binderFilters.ts:9-27](file://src/lib/binderFilters.ts#L9-L27)
 - [Sidebar.tsx:29-47](file://src/components/Sidebar.tsx#L29-L47)
 - [QuickFindModal.tsx:8-12](file://src/components/QuickFindModal.tsx#L8-L12)
 - [BinderDetailDrawer.tsx:21-39](file://src/components/BinderDetailDrawer.tsx#L21-L39)
@@ -164,8 +192,9 @@ App --> api : "uses"
     - Active view and mobile menu visibility.
     - Data stores: allBinders, filteredBinders, locations, categories.
     - Loading and error states for binder operations.
-    - Registry filters: search, status, category, cabinet, sort fields.
+    - Registry filters: search, status, category, cabinet, sort fields, and column filters.
     - Modal and drawer toggles: quickFindOpen, inspectedBinderId, labelSeedIds.
+  - Persisted registry filters are loaded once via loadRegistryFilterState and saved whenever any registry filter changes.
 
 - View routing system
   - Uses NavSection type from Sidebar to constrain valid views.
@@ -178,7 +207,9 @@ App --> api : "uses"
     - Updates locations, categories, allBinders, and clears loadError.
     - Catches errors and sets user-facing messages.
   - loadFilteredBinders:
-    - Sets loading flag, calls getBinders with current filters, updates filteredBinders, clears errors, and ensures loading flag is reset in finally block.
+    - Sets loading flag, calls getBinders with current filters including both top-level and column filters, updates filteredBinders, clears errors, and ensures loading flag is reset in finally block.
+    - Uses an incrementing sequence reference to discard stale responses when filters change rapidly.
+    - Applies applyResidualBinderFilters to enforce client-side residual gates such as exact prefix matching and date range filtering.
   - refreshAll:
     - Calls both loadReferenceData and loadFilteredBinders to keep data consistent after mutations.
 
@@ -191,6 +222,8 @@ App --> api : "uses"
     - borrowedCount and overdueCount computed from allBinders to avoid recalculation on unrelated re-renders.
   - useCallback:
     - loadReferenceData, loadFilteredBinders, refreshAll, handleSortChange, and handleOpenPrintLabels are memoized to stabilize dependencies and prevent unnecessary re-renders.
+  - Debouncing:
+    - loadFilteredBinders is invoked inside a short timeout so rapid filter changes coalesce into fewer network requests.
 
 - Keyboard shortcuts
   - Global keydown listener enables Ctrl/Cmd+K to toggle QuickFindModal and Escape to close it.
@@ -204,6 +237,7 @@ App --> api : "uses"
   - Sidebar receives activeView, selection handler, counts, and mobile state.
   - QuickFindModal receives open/close and onSelectBinder callbacks.
   - BinderDetailDrawer receives binderId, locations, categories, onClose, onUpdated, and onPrintSingleLabel.
+  - BinderRegistryView receives all registry filters, sorting options, and bulk action handlers.
 
 ```mermaid
 sequenceDiagram
@@ -213,6 +247,7 @@ participant Sidebar as "Sidebar"
 participant QuickFind as "QuickFindModal"
 participant Drawer as "BinderDetailDrawer"
 participant API as "api"
+participant Filters as "binderFilters"
 User->>Sidebar : Click nav item
 Sidebar->>App : onSelectView(view)
 App->>App : setActiveView(view)
@@ -225,19 +260,27 @@ QuickFind->>API : getBinders({ search })
 API-->>QuickFind : Results
 QuickFind->>App : onSelectBinder(binder)
 App->>Drawer : setInspectedBinderId(id)
+User->>App : Change registry filter
+App->>API : getBinders({ ...filters })
+API-->>App : Rows
+App->>Filters : applyResidualBinderFilters(rows, columnFilters)
+Filters-->>App : Filtered rows
+App->>App : setFilteredBinders(...)
 ```
 
 **Diagram sources**
-- [App.tsx:111-123](file://src/App.tsx#L111-L123)
-- [App.tsx:151-162](file://src/App.tsx#L151-L162)
-- [App.tsx:308-324](file://src/App.tsx#L308-L324)
+- [App.tsx:104-157](file://src/App.tsx#L104-L157)
+- [App.tsx:170-182](file://src/App.tsx#L170-L182)
+- [App.tsx:278-303](file://src/App.tsx#L278-L303)
+- [binderFilters.ts:174-206](file://src/lib/binderFilters.ts#L174-L206)
 - [QuickFindModal.tsx:27-48](file://src/components/QuickFindModal.tsx#L27-L48)
 - [api.ts:161-173](file://src/lib/api.ts#L161-L173)
 
 **Section sources**
-- [App.tsx:20-32](file://src/App.tsx#L20-L32)
-- [App.tsx:34-147](file://src/App.tsx#L34-L147)
-- [App.tsx:149-327](file://src/App.tsx#L149-L327)
+- [App.tsx:27-46](file://src/App.tsx#L27-L46)
+- [App.tsx:62-391](file://src/App.tsx#L62-L391)
+- [binderFilters.ts:1-207](file://src/lib/binderFilters.ts#L1-L207)
+- [filterPersistence.ts:1-30](file://src/lib/filterPersistence.ts#L1-L30)
 
 ### Sidebar Component
 - Responsibilities
@@ -329,6 +372,8 @@ Remove --> Close["Close drawer and notify parent"]
   - BinderDetailDrawer for binder inspection and operations.
   - Feature views for specific functionality.
   - api module for all backend interactions.
+  - binderFilters for normalization, active-filter counting, and residual client-side filtering.
+  - filterPersistence for safe localStorage-backed filter persistence keyed by view.
 
 - Sidebar depends on:
   - NavSection type for typed navigation.
@@ -349,23 +394,29 @@ App --> QuickFindModal
 App --> BinderDetailDrawer
 App --> Views["Feature Views"]
 App --> api
+App --> BinderFilters["binderFilters.ts"]
+App --> FilterPersistence["filterPersistence.ts"]
 Sidebar --> Types["NavSection"]
 QuickFindModal --> api
 BinderDetailDrawer --> api
 ```
 
 **Diagram sources**
-- [App.tsx:1-18](file://src/App.tsx#L1-L18)
+- [App.tsx:1-391](file://src/App.tsx#L1-L391)
 - [Sidebar.tsx:16-27](file://src/components/Sidebar.tsx#L16-L27)
 - [QuickFindModal.tsx:1-6](file://src/components/QuickFindModal.tsx#L1-L6)
 - [BinderDetailDrawer.tsx:1-19](file://src/components/BinderDetailDrawer.tsx#L1-L19)
+- [binderFilters.ts:1-207](file://src/lib/binderFilters.ts#L1-L207)
+- [filterPersistence.ts:1-30](file://src/lib/filterPersistence.ts#L1-L30)
 - [api.ts:1-15](file://src/lib/api.ts#L1-L15)
 
 **Section sources**
-- [App.tsx:1-18](file://src/App.tsx#L1-L18)
+- [App.tsx:1-391](file://src/App.tsx#L1-L391)
 - [Sidebar.tsx:16-27](file://src/components/Sidebar.tsx#L16-L27)
 - [QuickFindModal.tsx:1-6](file://src/components/QuickFindModal.tsx#L1-L6)
 - [BinderDetailDrawer.tsx:1-19](file://src/components/BinderDetailDrawer.tsx#L1-L19)
+- [binderFilters.ts:1-207](file://src/lib/binderFilters.ts#L1-L207)
+- [filterPersistence.ts:1-30](file://src/lib/filterPersistence.ts#L1-L30)
 - [api.ts:1-15](file://src/lib/api.ts#L1-L15)
 
 ## Performance Considerations
@@ -381,7 +432,11 @@ BinderDetailDrawer --> api
   - loadReferenceData uses Promise.all to fetch locations, categories, and binders in parallel, minimizing total load time.
 
 - Efficient filtering
-  - Filtered binders are fetched server-side with query parameters, reducing client-side processing overhead.
+  - Server-side query parameters carry most filter criteria to reduce client-side processing overhead.
+  - Client-side residual filtering enforces exact prefix matching and date ranges not covered by the server query.
+
+- Stale request protection
+  - An incrementing sequence reference prevents slower earlier requests from overwriting newer results when filters change rapidly.
 
 [No sources needed since this section provides general guidance]
 
@@ -394,19 +449,23 @@ BinderDetailDrawer --> api
   - If binders fail to load, verify server connectivity and ensure api endpoints respond correctly.
   - If QuickFindModal returns no results, confirm search query and server-side indexing.
   - If circulation actions fail, check required fields such as borrower name and target location.
+  - If persisted filters appear incorrect, verify localStorage availability and that normalizeBinderColumnFilters is coercing stored values safely.
 
 - Debugging tips
   - Inspect loadError state in App to identify failed operations.
   - Check console for fetch errors thrown by the api.request wrapper.
   - Validate props passed to Sidebar, QuickFindModal, and BinderDetailDrawer to ensure correct types and values.
+  - Review columnFilters and their active-state helpers to understand why certain rows are excluded by residual filtering.
 
 **Section sources**
-- [App.tsx:59-93](file://src/App.tsx#L59-L93)
-- [App.tsx:212-216](file://src/App.tsx#L212-L216)
+- [App.tsx:104-157](file://src/App.tsx#L104-L157)
+- [App.tsx:272-276](file://src/App.tsx#L272-L276)
 - [BinderDetailDrawer.tsx:66-87](file://src/components/BinderDetailDrawer.tsx#L66-L87)
 - [BinderDetailDrawer.tsx:101-126](file://src/components/BinderDetailDrawer.tsx#L101-L126)
 - [BinderDetailDrawer.tsx:128-153](file://src/components/BinderDetailDrawer.tsx#L128-L153)
 - [BinderDetailDrawer.tsx:155-164](file://src/components/BinderDetailDrawer.tsx#L155-L164)
+- [binderFilters.ts:90-112](file://src/lib/binderFilters.ts#L90-L112)
+- [filterPersistence.ts:6-29](file://src/lib/filterPersistence.ts#L6-L29)
 
 ## Conclusion
-The App component serves as the root container that coordinates navigation, global state, data loading, error handling, and performance optimizations. It integrates Sidebar for navigation, QuickFindModal for fast search, and BinderDetailDrawer for detailed binder operations. The architecture leverages typed navigation, concurrent data fetching, debounced search, and memoization to deliver a responsive and efficient user experience.
+The App component serves as the root container that coordinates navigation, global state, data loading, error handling, and performance optimizations. It integrates Sidebar for navigation, QuickFindModal for fast search, and BinderDetailDrawer for detailed binder operations. The architecture leverages typed navigation, concurrent data fetching, debounced search, memoization, persisted registry filters, and a combination of server-side and client-side filtering to deliver a responsive and efficient user experience.

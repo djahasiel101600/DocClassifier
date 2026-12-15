@@ -5,3 +5,4 @@
 - Input validation functions throw descriptive `Error` messages that route handlers catch and convert into 400 JSON responses.
 - JSON columns (`metadata_json`, `fields_json`, `detection_keywords_json`, etc.) are persisted via `JSON.stringify` and read back through dedicated `parseJsonObject` / `parseJsonArray` helpers that silently fall back to empty defaults.
 - List endpoints build `whereClauses` arrays and parameter lists incrementally, then join them into a single SQL string with `WHERE ... AND ...` and pass params positionally to `db.prepare(...).all(...params)`.
+- Sort keys are validated against whitelist definitions (`BINDER_SORT_COLUMNS`, `CIRCULATION_SORT_COLUMNS`) imported from `src/lib/listSort.ts`, defaulting to `updatedAt` for binders and `createdAt` for circulation.

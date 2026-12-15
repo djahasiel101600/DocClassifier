@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CheckCircle2,
   Download,
   Filter,
   LayoutGrid,
   List,
+  Loader2,
   MapPin,
   Printer,
   ScanLine,
@@ -46,6 +47,8 @@ const STATUS_OPTIONS = [
 ] as const;
 
 type BulkDialogType = 'relocate' | 'status' | 'category' | 'loan' | 'export' | null;
+
+const INITIAL_VISIBLE_ROWS = 50;
 
 interface BinderRegistryViewProps {
   binders: Binder[];
@@ -98,6 +101,7 @@ export function BinderRegistryView({
 }: BinderRegistryViewProps) {
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [showFilters, setShowFilters] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_ROWS);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkDialog, setBulkDialog] = useState<BulkDialogType>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -124,6 +128,16 @@ export function BinderRegistryView({
     const timer = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE_ROWS);
+  }, [binders]);
+
+  const visibleBinders = useMemo(
+    () => binders.slice(0, visibleCount),
+    [binders, visibleCount],
+  );
+  const remainingBinders = Math.max(0, binders.length - visibleBinders.length);
 
   const cabinets = useMemo(() => {
     const set = new Set<string>();
@@ -303,7 +317,10 @@ export function BinderRegistryView({
   };
 
   const handleBulkRelocate = () => {
-    if (bulkTargetLocId === '') return;
+    if (bulkTargetLocId === '') {
+      setBulkError('Choose a destination shelf to continue.');
+      return;
+    }
     void runBulkAction('Relocated', () =>
       api.bulkRelocate(Array.from(selectedIds), Number(bulkTargetLocId), 'Records Desk', bulkNotes.trim()),
     );
@@ -391,13 +408,21 @@ export function BinderRegistryView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search
+              className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
             <input
               type="text"
+              name="binder-search"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search binders, codes, shelves..."
-              className="w-64 sm:w-72 pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-orange-500"
+              placeholder="Search binders, codes, shelves…"
+              aria-label="Search binders"
+              autoComplete="off"
+              spellCheck={false}
+              enterKeyHint="search"
+              className="w-64 sm:w-72 pl-8 pr-7 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 bg-white border border-slate-200 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
             />
             {search && (
               <button
@@ -406,7 +431,7 @@ export function BinderRegistryView({
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                 aria-label="Clear search"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -420,7 +445,7 @@ export function BinderRegistryView({
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            <Filter className="w-3.5 h-3.5" />
+            <Filter className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
           </button>
 
@@ -442,7 +467,7 @@ export function BinderRegistryView({
               title="Table registry view"
               aria-label="Table view"
             >
-              <List className="w-3.5 h-3.5" />
+              <List className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -453,7 +478,7 @@ export function BinderRegistryView({
               title="Cover gallery view"
               aria-label="Grid view"
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
+              <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -464,7 +489,7 @@ export function BinderRegistryView({
             onClick={handleExportCsv}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{selectedBinders.length > 0 ? `Export (${selectedBinders.length})` : 'Export CSV'}</span>
           </button>
           <button
@@ -472,7 +497,7 @@ export function BinderRegistryView({
             onClick={onStartBatchScan}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md bg-orange-600 text-white hover:bg-orange-700 whitespace-nowrap shrink-0"
           >
-            <ScanLine className="w-3.5 h-3.5" />
+            <ScanLine className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Batch Scan Covers</span>
           </button>
         </div>
@@ -482,11 +507,15 @@ export function BinderRegistryView({
       {showFilters && (
         <div className="p-3 bg-white border border-slate-200 rounded-md flex flex-wrap items-center gap-3">
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">Status</label>
+            <label htmlFor="registry-status-filter" className="block text-[11px] font-medium text-slate-500 mb-1">
+              Status
+            </label>
             <select
+              id="registry-status-filter"
+              name="status"
               value={statusFilter}
               onChange={(e) => onStatusFilterChange(e.target.value)}
-              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              className="px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
             >
               <option value="">All Statuses</option>
               <option value="available">Available on Shelf</option>
@@ -497,11 +526,15 @@ export function BinderRegistryView({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">Category</label>
+            <label htmlFor="registry-category-filter" className="block text-[11px] font-medium text-slate-500 mb-1">
+              Category
+            </label>
             <select
+              id="registry-category-filter"
+              name="category"
               value={categoryFilter}
               onChange={(e) => onCategoryFilterChange(e.target.value ? Number(e.target.value) : '')}
-              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              className="px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
             >
               <option value="">All Categories</option>
               {categories.map((c) => (
@@ -513,11 +546,15 @@ export function BinderRegistryView({
           </div>
 
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">Cabinet</label>
+            <label htmlFor="registry-cabinet-filter" className="block text-[11px] font-medium text-slate-500 mb-1">
+              Cabinet
+            </label>
             <select
+              id="registry-cabinet-filter"
+              name="cabinet"
               value={cabinetFilter}
               onChange={(e) => onCabinetFilterChange(e.target.value)}
-              className="px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              className="px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
             >
               <option value="">All Cabinets</option>
               {cabinets.map((cab) => (
@@ -559,7 +596,7 @@ export function BinderRegistryView({
               onClick={() => openBulkDialog('relocate')}
               className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
             >
-              <MapPin className="w-3.5 h-3.5" />
+              <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
               Relocate
             </button>
             <button
@@ -567,7 +604,7 @@ export function BinderRegistryView({
               onClick={() => openBulkDialog('status')}
               className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
               Change Status
             </button>
             <button
@@ -575,7 +612,7 @@ export function BinderRegistryView({
               onClick={() => openBulkDialog('category')}
               className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
             >
-              <Tag className="w-3.5 h-3.5" />
+              <Tag className="w-3.5 h-3.5" aria-hidden="true" />
               Reassign Category
             </button>
             <button
@@ -583,7 +620,7 @@ export function BinderRegistryView({
               onClick={() => openBulkDialog('loan')}
               className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
               Create Loan
             </button>
             <button
@@ -591,7 +628,7 @@ export function BinderRegistryView({
               onClick={() => openBulkDialog('export')}
               className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
               Export Selected
             </button>
             <button
@@ -599,7 +636,7 @@ export function BinderRegistryView({
               onClick={() => onPrintSelectedLabels(selectedBinders)}
               className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-orange-600 text-white hover:bg-orange-700"
             >
-              <Printer className="w-3.5 h-3.5" />
+              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
               Print QR Labels
             </button>
             <button
@@ -616,14 +653,13 @@ export function BinderRegistryView({
       {/* Bulk confirmation dialogs */}
       {bulkDialog === 'relocate' && (
         <BulkDialogShell
-          title="Relocate selected binders"
+          title="Relocate Selected Binders"
           description="Move every selected binder to one cabinet and shelf. Each move is logged to circulation history."
           affectedCount={selectedIds.size}
           hiddenCount={hiddenSelectedCount}
           onClose={closeBulkDialog}
           onConfirm={handleBulkRelocate}
           confirmLabel="Apply Relocation"
-          confirmDisabled={bulkTargetLocId === ''}
           busy={bulkBusy}
           error={bulkError}
         >
@@ -632,9 +668,9 @@ export function BinderRegistryView({
             <select
               value={bulkTargetLocId}
               onChange={(e) => setBulkTargetLocId(e.target.value ? Number(e.target.value) : '')}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
             >
-              <option value="">Choose destination shelf...</option>
+              <option value="">Choose destination shelf…</option>
               {locations.map((loc) => (
                 <option key={loc.id} value={loc.id}>
                   {loc.zone} — {loc.cabinet} · {loc.shelf}
@@ -648,13 +684,13 @@ export function BinderRegistryView({
               type="text"
               value={bulkNotes}
               onChange={(e) => setBulkNotes(e.target.value)}
-              placeholder="Reason for relocation"
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              placeholder="Reason for relocation…"
+              className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
             />
           </label>
           <div>
             <div className="mb-1 text-[11px] font-medium text-slate-500">Preview</div>
-            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto overscroll-contain rounded border border-slate-200 text-xs">
               {selectedBinders.map((b) => (
                 <li key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
                   <span className="min-w-0 truncate text-slate-700">
@@ -673,7 +709,7 @@ export function BinderRegistryView({
 
       {bulkDialog === 'status' && (
         <BulkDialogShell
-          title="Change status of selected binders"
+          title="Change Status of Selected Binders"
           description="Set one status for every selected binder. Each change is logged to circulation history."
           affectedCount={selectedIds.size}
           hiddenCount={hiddenSelectedCount}
@@ -689,7 +725,7 @@ export function BinderRegistryView({
               <select
                 value={bulkStatus}
                 onChange={(e) => setBulkStatus(e.target.value as BinderStatus)}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               >
                 {STATUS_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -706,8 +742,8 @@ export function BinderRegistryView({
                     type="text"
                     value={bulkActorName}
                     onChange={(e) => setBulkActorName(e.target.value)}
-                    placeholder="Required"
-                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                    placeholder="e.g. Jane Doe"
+                    className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
                   />
                 </label>
                 <label className="block">
@@ -716,7 +752,7 @@ export function BinderRegistryView({
                     type="text"
                     value={bulkDepartment}
                     onChange={(e) => setBulkDepartment(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                    className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
                   />
                 </label>
                 <label className="block sm:col-span-2">
@@ -725,7 +761,7 @@ export function BinderRegistryView({
                     type="date"
                     value={bulkDueDate}
                     onChange={(e) => setBulkDueDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                    className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
                   />
                 </label>
               </>
@@ -736,9 +772,9 @@ export function BinderRegistryView({
                 <select
                   value={bulkTargetLocId}
                   onChange={(e) => setBulkTargetLocId(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
                 >
-                  <option value="">Choose destination shelf...</option>
+                  <option value="">Choose destination shelf…</option>
                   {locations.map((loc) => (
                     <option key={loc.id} value={loc.id}>
                       {loc.zone} — {loc.cabinet} · {loc.shelf}
@@ -753,14 +789,14 @@ export function BinderRegistryView({
                 type="text"
                 value={bulkNotes}
                 onChange={(e) => setBulkNotes(e.target.value)}
-                placeholder={`Bulk status change to ${bulkStatus}`}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                placeholder="Add context for this status change…"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               />
             </label>
           </div>
           <div>
             <div className="mb-1 text-[11px] font-medium text-slate-500">Preview</div>
-            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto overscroll-contain rounded border border-slate-200 text-xs">
               {selectedBinders.map((b) => {
                 let change = `${b.status} → ${targetStatusLabel}`;
                 if (bulkStatus === 'borrowed') {
@@ -791,14 +827,13 @@ export function BinderRegistryView({
 
       {bulkDialog === 'category' && (
         <BulkDialogShell
-          title="Reassign category"
+          title="Reassign Category for Selected Binders"
           description="Move every selected binder to one category. Each reassignment is logged to circulation history."
           affectedCount={selectedIds.size}
           hiddenCount={hiddenSelectedCount}
           onClose={closeBulkDialog}
           onConfirm={handleBulkCategory}
           confirmLabel="Reassign Category"
-          confirmDisabled={bulkCategoryTarget === ''}
           busy={bulkBusy}
           error={bulkError}
         >
@@ -808,9 +843,9 @@ export function BinderRegistryView({
               <select
                 value={bulkCategoryTarget}
                 onChange={(e) => setBulkCategoryTarget(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               >
-                <option value="">Choose category...</option>
+                <option value="">Choose category…</option>
                 <option value="none">Uncategorized</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -825,8 +860,8 @@ export function BinderRegistryView({
                 type="text"
                 value={bulkActorName}
                 onChange={(e) => setBulkActorName(e.target.value)}
-                placeholder="Records Desk"
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                placeholder="e.g. Records Desk"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               />
             </label>
             <label className="block">
@@ -835,13 +870,13 @@ export function BinderRegistryView({
                 type="text"
                 value={bulkNotes}
                 onChange={(e) => setBulkNotes(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               />
             </label>
           </div>
           <div>
             <div className="mb-1 text-[11px] font-medium text-slate-500">Preview</div>
-            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto overscroll-contain rounded border border-slate-200 text-xs">
               {selectedBinders.map((b) => (
                 <li key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
                   <span className="min-w-0 truncate text-slate-700">
@@ -860,14 +895,13 @@ export function BinderRegistryView({
 
       {bulkDialog === 'loan' && (
         <BulkDialogShell
-          title="Create loan for selected binders"
+          title="Create Loan for Selected Binders"
           description="Check out every selected binder to one borrower. Each loan is logged to circulation history."
           affectedCount={selectedIds.size}
           hiddenCount={hiddenSelectedCount}
           onClose={closeBulkDialog}
           onConfirm={handleBulkLoan}
           confirmLabel="Create Loan"
-          confirmDisabled={!bulkBorrower.trim()}
           busy={bulkBusy}
           error={bulkError}
         >
@@ -878,8 +912,8 @@ export function BinderRegistryView({
                 type="text"
                 value={bulkBorrower}
                 onChange={(e) => setBulkBorrower(e.target.value)}
-                placeholder="Required"
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                placeholder="e.g. Jane Doe"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               />
             </label>
             <label className="block">
@@ -888,7 +922,7 @@ export function BinderRegistryView({
                 type="text"
                 value={bulkLoanDept}
                 onChange={(e) => setBulkLoanDept(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               />
             </label>
             <label className="block">
@@ -897,7 +931,7 @@ export function BinderRegistryView({
                 type="date"
                 value={bulkLoanDueDate}
                 onChange={(e) => setBulkLoanDueDate(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               />
             </label>
             <label className="block">
@@ -906,14 +940,14 @@ export function BinderRegistryView({
                 type="text"
                 value={bulkNotes}
                 onChange={(e) => setBulkNotes(e.target.value)}
-                placeholder="Bulk loan creation"
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                placeholder="Notes for this batch…"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-900 border border-slate-200 rounded bg-white"
               />
             </label>
           </div>
           <div>
             <div className="mb-1 text-[11px] font-medium text-slate-500">Preview</div>
-            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto overscroll-contain rounded border border-slate-200 text-xs">
               {selectedBinders.map((b) => (
                 <li key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
                   <span className="min-w-0 truncate text-slate-700">
@@ -933,17 +967,16 @@ export function BinderRegistryView({
 
       {bulkDialog === 'export' && (
         <BulkDialogShell
-          title="Export selected binders"
+          title="Export Selected Binders"
           description="Download a CSV containing only the selected binder rows."
           affectedCount={selectedBinders.length}
           onClose={closeBulkDialog}
           onConfirm={handleBulkExport}
           confirmLabel="Download CSV"
-          confirmDisabled={selectedBinders.length === 0}
         >
           <div>
             <div className="mb-1 text-[11px] font-medium text-slate-500">Selected rows</div>
-            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto overscroll-contain rounded border border-slate-200 text-xs">
               {selectedBinders.map((b) => (
                 <li key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
                   <span className="min-w-0 truncate text-slate-700">
@@ -962,17 +995,19 @@ export function BinderRegistryView({
       {toast && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md border border-emerald-200 bg-white px-4 py-2.5 text-xs font-medium text-emerald-800 shadow-lg"
+          aria-live="polite"
+          aria-atomic="true"
+          className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-50 flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-md border border-emerald-200 bg-white px-4 py-2.5 text-xs font-medium text-emerald-800 shadow-lg"
         >
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
           <span>{toast.message}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
             aria-label="Dismiss notification"
-            className="ml-1 text-slate-400 hover:text-slate-700"
+            className="ml-1 shrink-0 text-slate-400 hover:text-slate-700"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -987,7 +1022,9 @@ export function BinderRegistryView({
                 <span className="text-slate-500 font-normal"> of {totalCount}</span>
               )}
             </span>
-            <span className="text-[11px] text-slate-500">Click any row to inspect cover & circulation</span>
+            <span className="text-[11px] text-slate-500">
+              Choose a binder name to inspect its cover & circulation
+            </span>
           </div>
 
           <FilterSummaryBar
@@ -1119,7 +1156,7 @@ export function BinderRegistryView({
                           ariaLabel="Filter by binder title"
                           value={columnFilters.title}
                           onChange={(value) => updateColumnFilters({ title: value })}
-                          placeholder="Contains..."
+                          placeholder="Contains…"
                         />
                       ),
                     },
@@ -1132,7 +1169,7 @@ export function BinderRegistryView({
                           onChange={(value) => updateColumnFilters({ binderCode: value })}
                           mode={columnFilters.binderCodeMode}
                           onModeChange={(mode) => updateColumnFilters({ binderCodeMode: mode })}
-                          placeholder="Starts with..."
+                          placeholder="Starts with…"
                         />
                       ),
                     },
@@ -1145,7 +1182,7 @@ export function BinderRegistryView({
                           onChange={(value) => updateColumnFilters({ qrToken: value })}
                           mode={columnFilters.qrTokenMode}
                           onModeChange={(mode) => updateColumnFilters({ qrTokenMode: mode })}
-                          placeholder="Starts with..."
+                          placeholder="Starts with…"
                         />
                       ),
                     },
@@ -1214,7 +1251,7 @@ export function BinderRegistryView({
                           ariaLabel="Filter by date coverage"
                           value={columnFilters.dateCoverage}
                           onChange={(value) => updateColumnFilters({ dateCoverage: value })}
-                          placeholder="Contains..."
+                          placeholder="Contains…"
                         />
                       ),
                     },
@@ -1239,7 +1276,7 @@ export function BinderRegistryView({
                           ariaLabel="Filter by borrower"
                           value={columnFilters.borrower}
                           onChange={(value) => updateColumnFilters({ borrower: value })}
-                          placeholder="Contains..."
+                          placeholder="Contains…"
                         />
                       ),
                     },
@@ -1279,7 +1316,7 @@ export function BinderRegistryView({
                   Array.from({ length: 6 }).map((_, idx) => (
                     <tr key={idx} className="h-[46px]">
                       <td colSpan={12} className="px-4 py-2">
-                        <div className="h-5 bg-slate-100 rounded animate-pulse" />
+                        <div className="h-5 bg-slate-100 rounded animate-pulse motion-reduce:animate-none" />
                       </td>
                     </tr>
                   ))
@@ -1295,39 +1332,35 @@ export function BinderRegistryView({
                         onClick={onStartBatchScan}
                         className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md bg-orange-600 text-white hover:bg-orange-700"
                       >
-                        <ScanLine className="w-3.5 h-3.5" />
+                        <ScanLine className="w-3.5 h-3.5" aria-hidden="true" />
                         Batch Scan First Binders
                       </button>
                     </td>
                   </tr>
                 ) : (
-                  binders.map((b) => (
-                    <tr
-                      key={b.id}
-                      onClick={() => onSelectBinder(b)}
-                      className="hover:bg-slate-50/90 cursor-pointer transition-colors"
-                    >
-                      <td
-                        className="px-3 py-2"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(b.id)}
-                          onChange={() => toggleOne(b.id)}
-                          aria-label={`Select ${b.title}`}
-                          className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="flex items-center gap-3 min-w-[240px]">
-                          <CoverThumbnail src={b.coverImageUrl} alt={b.title} className="w-8 h-10" />
-                          <div className="min-w-0">
-                            <div className="font-medium text-slate-900 hover:text-orange-700 underline decoration-slate-300 underline-offset-2 truncate max-w-[300px]">
-                              {b.title}
-                            </div>
+                  <>
+                    {visibleBinders.map((b) => (
+                      <tr key={b.id} className="hover:bg-slate-50/90 transition-colors">
+                        <td className="px-3 py-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(b.id)}
+                            onChange={() => toggleOne(b.id)}
+                            aria-label={`Select ${b.title}`}
+                            className="rounded border-slate-300 accent-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-1"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-3 min-w-[240px]">
+                            <CoverThumbnail src={b.coverImageUrl} alt={b.title} className="w-8 h-10" />
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => onSelectBinder(b)}
+                                className="block max-w-[300px] truncate text-left font-medium text-slate-900 underline decoration-slate-300 underline-offset-2 hover:text-orange-700"
+                              >
+                                {b.title}
+                              </button>
                             {b.volumeInfo && b.volumeInfo !== 'Single Volume' && (
                               <div className="text-[11px] text-slate-500">{b.volumeInfo}</div>
                             )}
@@ -1383,16 +1416,31 @@ export function BinderRegistryView({
                       <td className="px-3 py-2 text-right font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
                         {formatShortDateTime(b.updatedAt)}
                       </td>
-                    </tr>
-                  ))
+                      </tr>
+                    ))}
+                    {remainingBinders > 0 && (
+                      <tr>
+                        <td colSpan={12} className="px-4 py-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setVisibleCount((count) => count + INITIAL_VISIBLE_ROWS)}
+                            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            Show More Binders ({remainingBinders} remaining)
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                  </>
                 )}
               </tbody>
             </table>
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {binders.map((b) => (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {visibleBinders.map((b) => (
             <button
               key={b.id}
               type="button"
@@ -1410,9 +1458,21 @@ export function BinderRegistryView({
                   {b.locationLabel || b.homeLocationLabel || 'Unassigned shelf'}
                 </div>
               </div>
-            </button>
-          ))}
-        </div>
+              </button>
+            ))}
+          </div>
+          {remainingBinders > 0 && (
+            <div className="mt-3 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((count) => count + INITIAL_VISIBLE_ROWS)}
+                className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Show More Binders ({remainingBinders} remaining)
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -1426,7 +1486,6 @@ interface BulkDialogShellProps {
   onClose: () => void;
   onConfirm: () => void;
   confirmLabel: string;
-  confirmDisabled?: boolean;
   busy?: boolean;
   error?: string;
   children: ReactNode;
@@ -1440,23 +1499,84 @@ function BulkDialogShell({
   onClose,
   onConfirm,
   confirmLabel,
-  confirmDisabled = false,
   busy = false,
   error = '',
   children,
 }: BulkDialogShellProps) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  const busyRef = useRef(busy);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    busyRef.current = busy;
+  });
+
+  useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const node = dialogRef.current;
+    if (!node) return;
+    const focusableSelector =
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const focusTarget =
+      node.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled])') ??
+      node.querySelector<HTMLElement>(focusableSelector);
+    focusTarget?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        if (!busyRef.current) onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = Array.from(node.querySelectorAll<HTMLElement>(focusableSelector)).filter(
+        (el) => el.offsetParent !== null,
+      );
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      previouslyFocused?.focus?.();
+    };
+  }, []);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
     >
-      <div className="max-h-[85vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-lg bg-white p-5 shadow-xl">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        aria-busy={busy}
+        className="max-h-[85vh] w-full max-w-lg space-y-4 overflow-y-auto overscroll-contain rounded-lg bg-white p-5 shadow-xl"
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-            <p className="mt-1 text-xs text-slate-500">{description}</p>
+            <h2 id={titleId} className="text-balance text-sm font-semibold text-slate-900">
+              {title}
+            </h2>
+            <p id={descriptionId} className="mt-1 text-balance text-xs text-slate-500">
+              {description}
+            </p>
           </div>
           <button
             type="button"
@@ -1465,7 +1585,7 @@ function BulkDialogShell({
             aria-label="Close dialog"
             className="text-slate-400 hover:text-slate-700 disabled:opacity-50"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
         <div className="rounded border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-900 tabular-nums">
@@ -1477,7 +1597,10 @@ function BulkDialogShell({
         </div>
         {children}
         {error && (
-          <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div
+            role="alert"
+            className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+          >
             {error}
           </div>
         )}
@@ -1493,10 +1616,17 @@ function BulkDialogShell({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={busy || confirmDisabled}
-            className="rounded bg-orange-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-orange-700 disabled:opacity-50"
+            disabled={busy}
+            aria-busy={busy}
+            className="inline-flex items-center gap-1.5 rounded bg-orange-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-orange-700 disabled:opacity-50"
           >
-            {busy ? 'Working...' : confirmLabel}
+            {busy && (
+              <Loader2
+                className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            )}
+            {busy ? 'Working…' : confirmLabel}
           </button>
         </div>
       </div>

@@ -16,6 +16,16 @@
   h1, h2, h3, h4 {
     font-family: var(--font-display);
   }
+
+  /* Consistent keyboard focus indicator for every interactive control. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid #ea580c;
+    outline-offset: 2px;
+  }
+
+  :where(input, select, textarea)::placeholder {
+    color: #94a3b8;
+  }
 }
 
 .tabular-nums {
@@ -45,6 +55,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pool-pulse {
+    animation: none;
+  }
+
+  .animate-pulse,
+  .animate-spin {
     animation: none;
   }
 }

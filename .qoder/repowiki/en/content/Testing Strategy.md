@@ -10,12 +10,12 @@
 - [engine/tests/conftest.py](file://engine/tests/conftest.py)
 - [engine/tests/fixtures/fake-cover-rows.json](file://engine/tests/fixtures/fake-cover-rows.json)
 - [tests/integration/test-api-contract.test.js](file://tests/integration/test-api-contract.test.js)
+- [server.ts](file://server.ts)
 - [engine/paddle_engine.py](file://engine/paddle_engine.py)
 - [engine/dataset.py](file://engine/dataset.py)
 - [engine/normalize.py](file://engine/normalize.py)
 - [engine/pipeline.py](file://engine/pipeline.py)
 - [engine/app.py](file://engine/app.py)
-- [server.ts](file://server.ts)
 </cite>
 
 ## Table of Contents
@@ -79,13 +79,13 @@ F --> H
 - [engine/tests/test_pipeline.py:1-349](file://engine/tests/test_pipeline.py#L1-L349)
 - [engine/tests/conftest.py:1-25](file://engine/tests/conftest.py#L1-L25)
 - [engine/tests/fixtures/fake-cover-rows.json:1-14](file://engine/tests/fixtures/fake-cover-rows.json#L1-L14)
-- [tests/integration/test-api-contract.test.js:1-461](file://tests/integration/test-api-contract.test.js#L1-L461)
+- [tests/integration/test-api-contract.test.js:1-614](file://tests/integration/test-api-contract.test.js#L1-L614)
 - [engine/app.py:1-27](file://engine/app.py#L1-L27)
 - [engine/pipeline.py:1-164](file://engine/pipeline.py#L1-L164)
 - [engine/paddle_engine.py:1-292](file://engine/paddle_engine.py#L1-L292)
 - [engine/dataset.py:1-137](file://engine/dataset.py#L1-L137)
 - [engine/normalize.py:1-163](file://engine/normalize.py#L1-L163)
-- [server.ts:1-800](file://server.ts#L1-L800)
+- [server.ts:1-2803](file://server.ts#L1-L2803)
 
 **Section sources**
 - [README.md:198-208](file://README.md#L198-L208)
@@ -96,20 +96,20 @@ The test suite has three layers:
 
 - Unit tests for deterministic extraction, normalization, and corpus assembly.
 - Contract tests for the FastAPI engine endpoints using a fake OCR engine.
-- Integration tests that start the Node server and assert proxying, schema validation, correction round-trips, timeouts, and error handling.
+- Integration tests that start the Node server and assert proxying, schema validation, correction round-trips, timeouts, error handling, bulk operations, and dynamic filtering.
 
 Key responsibilities:
 
 - `test_pipeline.py`: Verifies field extraction, confidence assessment, response shape, line payload limits, rotation reporting, and schema metadata.
 - `test_api.py`: Asserts status codes, health/warmup responses, complete result payloads, schema acceptance, and input rejection cases.
 - `test_dataset.py`: Validates corpus merging, correction handling, lexicon rebuild, and lexicon-driven respacing.
-- `test-api-contract.test.js`: Spawns the Node server, validates schemas, binders, corrections, corpus export, OCR proxying, upstream errors, and timeouts.
+- `test-api-contract.test.js`: Spawns the Node server, validates schemas, binders, corrections, corpus export, OCR proxying, upstream errors, timeouts, bulk status/category/loan operations, and comprehensive query parameter filtering.
 
 **Section sources**
 - [engine/tests/test_pipeline.py:1-349](file://engine/tests/test_pipeline.py#L1-L349)
 - [engine/tests/test_api.py:1-129](file://engine/tests/test_api.py#L1-L129)
 - [engine/tests/test_dataset.py:1-122](file://engine/tests/test_dataset.py#L1-L122)
-- [tests/integration/test-api-contract.test.js:1-461](file://tests/integration/test-api-contract.test.js#L1-L461)
+- [tests/integration/test-api-contract.test.js:1-614](file://tests/integration/test-api-contract.test.js#L1-L614)
 
 ## Architecture Overview
 The OCR path is layered and deliberately testable. The Node backend proxies requests to the Python engine, which either uses PaddleOCR or a fake implementation. Deterministic rules then extract fields and compute confidence.
@@ -246,6 +246,10 @@ These tests spawn the Node server and assert:
 - Correction round-trip and corpus export counters.
 - OCR proxying to a mock upstream, including multipart form details.
 - Non-JSON upstream responses and timeout behavior.
+- Bulk operations for status changes, category reassignment, and loan creation.
+- Comprehensive query parameter filtering for binders and circulation logs.
+
+**Updated** The integration test suite now includes extensive coverage of bulk operations and filtering functionality, adding 123 additional test cases that validate transactional bulk updates, circulation logging, and dynamic query parameters.
 
 ```mermaid
 sequenceDiagram
@@ -263,6 +267,16 @@ Test->>Server : PATCH /api/binders/ : id/correction
 Server-->>Test : 200 corrections updated
 Test->>Server : GET /api/engine/corpus
 Server-->>Test : corrections and pending counts
+Test->>Server : POST /api/binders/bulk-status
+Server-->>Test : 200 updatedCount with circulation log
+Test->>Server : POST /api/binders/bulk-category
+Server-->>Test : 200 updatedCount with categorized action
+Test->>Server : POST /api/binders/bulk-loan
+Server-->>Test : 200 updatedCount with borrower info
+Test->>Server : GET /api/binders?filters
+Server-->>Test : 200 filtered results
+Test->>Server : GET /api/circulation?action=borrowed
+Server-->>Test : 200 filtered circulation logs
 Test->>Server : POST /api/engine/process
 Server->>Upstream : POST /process (multipart)
 Upstream-->>Server : JSON result
@@ -274,13 +288,16 @@ Server-->>Test : 504 timeout error
 ```
 
 **Diagram sources**
-- [tests/integration/test-api-contract.test.js:9-461](file://tests/integration/test-api-contract.test.js#L9-L461)
+- [tests/integration/test-api-contract.test.js:9-614](file://tests/integration/test-api-contract.test.js#L9-L614)
+- [server.ts:1968-2205](file://server.ts#L1968-L2205)
+- [server.ts:1057-1142](file://server.ts#L1057-L1142)
+- [server.ts:2382-2453](file://server.ts#L2382-L2453)
 - [server.ts:515-550](file://server.ts#L515-L550)
 - [server.ts:595-747](file://server.ts#L595-L747)
 - [server.ts:765-800](file://server.ts#L765-L800)
 
 **Section sources**
-- [tests/integration/test-api-contract.test.js:1-461](file://tests/integration/test-api-contract.test.js#L1-L461)
+- [tests/integration/test-api-contract.test.js:1-614](file://tests/integration/test-api-contract.test.js#L1-L614)
 
 ### Test Fixtures Management
 Fixtures provide deterministic OCR output so tests do not depend on Paddle or images:
@@ -331,12 +348,14 @@ Patterns to follow:
 - Set environment variables via `monkeypatch.setenv` where needed.
 - Clear caches after mutating module-level configuration.
 - Assert both success and failure paths, including status codes and error messages.
+- For bulk operations, verify transactional behavior, circulation logging, and affected count responses.
+- For filtering, test both matching and non-matching scenarios with parameterized queries.
 
 **Section sources**
 - [engine/tests/test_pipeline.py:1-349](file://engine/tests/test_pipeline.py#L1-L349)
 - [engine/tests/test_api.py:1-129](file://engine/tests/test_api.py#L1-L129)
 - [engine/tests/test_dataset.py:1-122](file://engine/tests/test_dataset.py#L1-L122)
-- [tests/integration/test-api-contract.test.js:1-461](file://tests/integration/test-api-contract.test.js#L1-L461)
+- [tests/integration/test-api-contract.test.js:1-614](file://tests/integration/test-api-contract.test.js#L1-L614)
 
 ### Maintaining Test Coverage
 Coverage guidance:
@@ -346,8 +365,8 @@ Coverage guidance:
 - Add negative-path tests for malformed inputs, missing fields, and invalid tokens.
 - Keep fixtures aligned with production layouts to avoid drift.
 - Pin response shapes and field names in `test_pipeline.py` to catch schema changes early.
-
-[No sources needed since this section provides general guidance]
+- For bulk operations, verify error handling for empty IDs, invalid statuses, and missing required fields.
+- For filtering, ensure all query parameters are tested with both positive and negative cases.
 
 ### Testing OCR Accuracy
 Accuracy is verified through deterministic fixtures and regression-style assertions:
@@ -371,7 +390,7 @@ Mocks and fakes:
 **Section sources**
 - [engine/paddle_engine.py:67-113](file://engine/paddle_engine.py#L67-L113)
 - [engine/pipeline.py:30-60](file://engine/pipeline.py#L30-L60)
-- [tests/integration/test-api-contract.test.js:277-461](file://tests/integration/test-api-contract.test.js#L277-L461)
+- [tests/integration/test-api-contract.test.js:430-614](file://tests/integration/test-api-contract.test.js#L430-L614)
 
 ### Continuous Integration Setup for Automated Testing
 Automated testing should:
@@ -381,6 +400,7 @@ Automated testing should:
 - Fail fast on lint/type checks before running tests.
 - Capture logs for failed integration tests, especially upstream proxy and timeout scenarios.
 - Seed minimal fixtures and clear caches between runs to avoid order-dependent failures.
+- Account for the expanded test suite duration due to bulk operations and filtering tests.
 
 **Section sources**
 - [README.md:198-208](file://README.md#L198-L208)
@@ -392,7 +412,7 @@ The tests depend on specific modules and behaviors:
 - `test_api.py` depends on `engine.app`, `engine.pipeline`, and `FakeEngine`.
 - `test_dataset.py` depends on `engine.dataset` and `engine.normalize`.
 - `test_pipeline.py` depends on `engine.classify`, `engine.confidence`, `engine.extract`, `engine.lineset`, `engine.normalize`, and `engine.paddle_engine`.
-- `test-api-contract.test.js` depends on `server.ts` and its proxy behavior.
+- `test-api-contract.test.js` depends on `server.ts` and its proxy behavior, bulk operations, and filtering capabilities.
 
 ```mermaid
 graph LR
@@ -412,27 +432,27 @@ TINT --> PIPE
 - [engine/tests/test_api.py:1-129](file://engine/tests/test_api.py#L1-L129)
 - [engine/tests/test_dataset.py:1-122](file://engine/tests/test_dataset.py#L1-L122)
 - [engine/tests/test_pipeline.py:1-349](file://engine/tests/test_pipeline.py#L1-L349)
-- [tests/integration/test-api-contract.test.js:1-461](file://tests/integration/test-api-contract.test.js#L1-L461)
+- [tests/integration/test-api-contract.test.js:1-614](file://tests/integration/test-api-contract.test.js#L1-L614)
 - [engine/app.py:1-27](file://engine/app.py#L1-L27)
 - [engine/pipeline.py:1-164](file://engine/pipeline.py#L1-L164)
 - [engine/paddle_engine.py:1-292](file://engine/paddle_engine.py#L1-L292)
 - [engine/dataset.py:1-137](file://engine/dataset.py#L1-L137)
 - [engine/normalize.py:1-163](file://engine/normalize.py#L1-L163)
-- [server.ts:1-800](file://server.ts#L1-L800)
+- [server.ts:1-2803](file://server.ts#L1-L2803)
 
 **Section sources**
 - [engine/tests/test_api.py:1-129](file://engine/tests/test_api.py#L1-L129)
 - [engine/tests/test_dataset.py:1-122](file://engine/tests/test_dataset.py#L1-L122)
 - [engine/tests/test_pipeline.py:1-349](file://engine/tests/test_pipeline.py#L1-L349)
-- [tests/integration/test-api-contract.test.js:1-461](file://tests/integration/test-api-contract.test.js#L1-L461)
+- [tests/integration/test-api-contract.test.js:1-614](file://tests/integration/test-api-contract.test.js#L1-L614)
 
 ## Performance Considerations
 - Engine tests are CPU-only and require no model download, making them fast and stable in CI.
 - Integration tests spawn processes and wait for readiness; keep assertions minimal and avoid heavy payloads.
 - Avoid writing to shared dataset directories during tests; always use temporary paths.
 - Cache-clearing is necessary when mutating module-level state like lexicon paths.
-
-[No sources needed since this section provides general guidance]
+- Bulk operation tests involve multiple database transactions and should be optimized for performance.
+- Filtering tests exercise complex SQL queries with multiple WHERE clauses and should be monitored for query performance.
 
 ## Troubleshooting Guide
 Common issues and resolutions:
@@ -442,13 +462,13 @@ Common issues and resolutions:
 - Lexicon cache stale after mutation: Clear `load_lexicon.cache_clear()` and reset `normalize.LEXICON_PATH`.
 - Node test flakiness due to startup timing: Poll readiness and kill child processes in teardown.
 - Upstream proxy errors: Assert 502 for non-JSON responses and 504 for timeouts.
+- Bulk operation failures: Check for proper transaction handling and circulation log entries.
+- Filter query issues: Verify parameterized queries and LIKE clause escaping for special characters.
 
 **Section sources**
 - [engine/tests/conftest.py:1-25](file://engine/tests/conftest.py#L1-L25)
 - [engine/tests/test_dataset.py:98-122](file://engine/tests/test_dataset.py#L98-L122)
-- [tests/integration/test-api-contract.test.js:9-461](file://tests/integration/test-api-contract.test.js#L9-L461)
+- [tests/integration/test-api-contract.test.js:9-614](file://tests/integration/test-api-contract.test.js#L9-L614)
 
 ## Conclusion
-The testing strategy isolates OCR inference behind a fake implementation, validates deterministic extraction and confidence logic, pins HTTP contracts, and exercises the Node proxy with robust error and timeout coverage. By following the patterns in existing tests, managing fixtures carefully, and keeping datasets and lexicons scoped to temporary paths, the suite remains fast, deterministic, and suitable for continuous integration.
-
-[No sources needed since this section summarizes without analyzing specific files]
+The testing strategy isolates OCR inference behind a fake implementation, validates deterministic extraction and confidence logic, pins HTTP contracts, and exercises the Node proxy with robust error and timeout coverage. The expanded integration test suite now comprehensively covers bulk operations for status changes, category reassignment, and loan creation, along with extensive query parameter filtering for binders and circulation logs. By following the patterns in existing tests, managing fixtures carefully, and keeping datasets and lexicons scoped to temporary paths, the suite remains fast, deterministic, and suitable for continuous integration while providing thorough coverage of the system's core functionality.

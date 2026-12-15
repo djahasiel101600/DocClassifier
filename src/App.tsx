@@ -6,6 +6,7 @@ import { isBinderOverdue } from './lib/imageUtils';
 import { BINDER_SORT_COLUMNS, type BinderSortKey } from './lib/listSort';
 import {
   applyResidualBinderFilters,
+  countActiveBinderColumnFilters,
   normalizeBinderColumnFilters,
   type BinderColumnFilters,
 } from './lib/binderFilters';
@@ -34,12 +35,20 @@ type PersistedRegistryFilters = {
   columnFilters?: unknown;
 };
 
-function loadRegistryFilterState() {
+type RegistryFilterState = {
+  search: string;
+  statusFilter: string;
+  categoryFilter: number | '';
+  cabinetFilter: string;
+  columnFilters: BinderColumnFilters;
+};
+
+function loadRegistryFilterState(): RegistryFilterState {
   const raw = loadFilterState<PersistedRegistryFilters>(REGISTRY_FILTER_STORAGE_KEY, {});
   return {
     search: typeof raw.search === 'string' ? raw.search : '',
     statusFilter: typeof raw.statusFilter === 'string' ? raw.statusFilter : '',
-    categoryFilter: typeof raw.categoryFilter === 'number' ? raw.categoryFilter : ('' as const),
+    categoryFilter: typeof raw.categoryFilter === 'number' ? raw.categoryFilter : '',
     cabinetFilter: typeof raw.cabinetFilter === 'string' ? raw.cabinetFilter : '',
     columnFilters: normalizeBinderColumnFilters(raw.columnFilters),
   };
@@ -59,8 +68,69 @@ const VIEW_TITLES: Record<NavSection, string> = {
   reports: 'Inventory Reports',
 };
 
+const NAV_VIEWS = Object.keys(VIEW_TITLES) as NavSection[];
+
+type AppLocationState = RegistryFilterState & {
+  view: NavSection;
+  sortBy: BinderSortKey;
+  sortDir: 'asc' | 'desc';
+};
+
+function parseLocationState(fallback: RegistryFilterState): AppLocationState {
+  const defaults: AppLocationState = {
+    view: 'binders',
+    sortBy: 'updatedAt',
+    sortDir: 'desc',
+    ...fallback,
+  };
+  if (typeof window === 'undefined') return defaults;
+  const params = new URLSearchParams(window.location.search);
+  if (params.toString() === '') return defaults;
+
+  const viewParam = params.get('view');
+  const view = NAV_VIEWS.includes(viewParam as NavSection)
+    ? (viewParam as NavSection)
+    : defaults.view;
+  const search = params.has('q') ? params.get('q') ?? '' : defaults.search;
+  const status = params.get('status');
+  const category = params.get('category');
+  const cabinet = params.get('cabinet');
+  const sortByParam = params.get('sortBy');
+  const sortDirParam = params.get('sortDir');
+  const columnsParam = params.get('columns');
+
+  let columnFilters = defaults.columnFilters;
+  if (columnsParam) {
+    try {
+      columnFilters = normalizeBinderColumnFilters(JSON.parse(columnsParam));
+    } catch {
+      columnFilters = defaults.columnFilters;
+    }
+  }
+
+  return {
+    view,
+    search,
+    statusFilter: status ?? defaults.statusFilter,
+    categoryFilter:
+      category !== null && category !== '' && Number.isFinite(Number(category))
+        ? Number(category)
+        : category === null
+          ? defaults.categoryFilter
+          : '',
+    cabinetFilter: cabinet ?? defaults.cabinetFilter,
+    columnFilters,
+    sortBy:
+      sortByParam && Object.prototype.hasOwnProperty.call(BINDER_SORT_COLUMNS, sortByParam)
+        ? (sortByParam as BinderSortKey)
+        : defaults.sortBy,
+    sortDir: sortDirParam === 'asc' || sortDirParam === 'desc' ? sortDirParam : defaults.sortDir,
+  };
+}
+
 export default function App() {
-  const [activeView, setActiveView] = useState<NavSection>('binders');
+  const [initialLocation] = useState(() => parseLocationState(loadRegistryFilterState()));
+  const [activeView, setActiveView] = useState<NavSection>(initialLocation.view);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Core data stores
@@ -71,19 +141,18 @@ export default function App() {
   const [loadingBinders, setLoadingBinders] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  // Registry filters (persisted per view so users return to their configuration)
-  const [initialRegistryFilters] = useState(loadRegistryFilterState);
-  const [search, setSearch] = useState(initialRegistryFilters.search);
-  const [statusFilter, setStatusFilter] = useState(initialRegistryFilters.statusFilter);
+  // Registry filters (persisted locally and mirrored into the URL for shareable views)
+  const [search, setSearch] = useState(initialLocation.search);
+  const [statusFilter, setStatusFilter] = useState(initialLocation.statusFilter);
   const [categoryFilter, setCategoryFilter] = useState<number | ''>(
-    initialRegistryFilters.categoryFilter,
+    initialLocation.categoryFilter,
   );
-  const [cabinetFilter, setCabinetFilter] = useState(initialRegistryFilters.cabinetFilter);
+  const [cabinetFilter, setCabinetFilter] = useState(initialLocation.cabinetFilter);
   const [columnFilters, setColumnFilters] = useState<BinderColumnFilters>(
-    initialRegistryFilters.columnFilters,
+    initialLocation.columnFilters,
   );
-  const [sortBy, setSortBy] = useState<BinderSortKey>('updatedAt');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [sortBy, setSortBy] = useState<BinderSortKey>(initialLocation.sortBy);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(initialLocation.sortDir);
   const listRequestSeqRef = useRef(0);
 
   useEffect(() => {
@@ -95,6 +164,33 @@ export default function App() {
       columnFilters,
     } satisfies PersistedRegistryFilters);
   }, [search, statusFilter, categoryFilter, cabinetFilter, columnFilters]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams();
+    if (activeView !== 'binders') params.set('view', activeView);
+    if (search.trim() !== '') params.set('q', search);
+    if (statusFilter) params.set('status', statusFilter);
+    if (categoryFilter !== '') params.set('category', String(categoryFilter));
+    if (cabinetFilter) params.set('cabinet', cabinetFilter);
+    if (countActiveBinderColumnFilters(columnFilters) > 0) {
+      params.set('columns', JSON.stringify(columnFilters));
+    }
+    if (sortBy !== 'updatedAt') params.set('sortBy', sortBy);
+    if (sortDir !== 'desc') params.set('sortDir', sortDir);
+    const query = params.toString();
+    const nextUrl = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+    window.history.replaceState(null, '', nextUrl);
+  }, [
+    activeView,
+    search,
+    statusFilter,
+    categoryFilter,
+    cabinetFilter,
+    columnFilters,
+    sortBy,
+    sortDir,
+  ]);
 
   // Modals & Drawers
   const [quickFindOpen, setQuickFindOpen] = useState(false);
@@ -206,8 +302,18 @@ export default function App() {
     setActiveView('labels');
   };
 
+  const isMacPlatform =
+    typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+  const shortcutLabel = isMacPlatform ? '⌘\u00A0K' : 'Ctrl\u00A0K';
+
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-[#F8FAFC] text-[#0F172A]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-orange-600 focus:px-4 focus:py-2 focus:text-xs focus:font-medium focus:text-white"
+      >
+        Skip to main content
+      </a>
       <Sidebar
         activeView={activeView}
         onSelectView={(view) => {
@@ -231,7 +337,7 @@ export default function App() {
               className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900 rounded border border-slate-200"
               aria-label="Open menu"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-4 h-4" aria-hidden="true" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-400 hidden sm:inline">Registry</span>
@@ -246,12 +352,16 @@ export default function App() {
             <button
               type="button"
               onClick={() => setQuickFindOpen(true)}
+              aria-keyshortcuts="Control+K Meta+K"
               className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0"
             >
-              <Search className="w-3.5 h-3.5 text-slate-400" />
-              <span className="hidden sm:inline">Quick find</span>
-              <kbd className="font-mono text-[10px] px-1.5 py-0.5 bg-white border border-slate-200 rounded text-slate-500">
-                Ctrl K
+              <Search className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <span className="hidden sm:inline">Quick Find</span>
+              <kbd
+                aria-hidden="true"
+                className="font-mono text-[10px] px-1.5 py-0.5 bg-white border border-slate-200 rounded text-slate-500"
+              >
+                {shortcutLabel}
               </kbd>
             </button>
 
@@ -260,18 +370,34 @@ export default function App() {
               onClick={() => setActiveView('batch-scanner')}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md bg-orange-600 text-white hover:bg-orange-700 transition-colors whitespace-nowrap shrink-0"
             >
-              <ScanLine className="w-3.5 h-3.5" />
+              <ScanLine className="w-3.5 h-3.5" aria-hidden="true" />
               <span>New Batch Scan</span>
             </button>
           </div>
         </header>
 
         {/* Main Workspace Scroll Area */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 overflow-y-auto p-4 sm:p-6 focus:outline-none focus-visible:outline-none"
+        >
           <div className="max-w-[1360px] mx-auto space-y-4">
             {loadError && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-700 no-print">
-                {loadError}
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-700 no-print"
+              >
+                <span>
+                  Could not refresh data: {loadError} Check that the server is running, then try again.
+                </span>
+                <button
+                  type="button"
+                  onClick={refreshAll}
+                  className="rounded border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+                >
+                  Retry
+                </button>
               </div>
             )}
 
