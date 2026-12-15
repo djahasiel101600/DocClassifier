@@ -3,12 +3,19 @@
 <cite>
 **Referenced Files in This Document**
 - [BinderRegistryView.tsx](file://src/components/BinderRegistryView.tsx)
+- [ListControls.tsx](file://src/components/ListControls.tsx)
 - [App.tsx](file://src/App.tsx)
 - [api.ts](file://src/lib/api.ts)
 - [types.ts](file://src/types.ts)
 - [BinderDetailDrawer.tsx](file://src/components/BinderDetailDrawer.tsx)
 - [server.ts](file://server.ts)
 </cite>
+
+## Update Summary
+**Changes Made**
+- Updated the binder listing interface to document SortableTh column headers and consistent sort behavior.
+- Added documentation for total binder counts when filtered and hidden item counts when filters are active.
+- Clarified how filtering, sorting, selection, and export interact with backend queries and local state.
 
 ## Table of Contents
 1. [Introduction](#introduction)
@@ -27,6 +34,7 @@ The Binder Registry View is the primary interface for browsing, searching, filte
 ## Project Structure
 The registry feature spans several files:
 - UI list and toolbar: `src/components/BinderRegistryView.tsx`
+- Shared list controls: `src/components/ListControls.tsx`
 - Parent orchestration and filter/sort state: `src/App.tsx`
 - Data model types: `src/types.ts`
 - Backend API client: `src/lib/api.ts`
@@ -36,6 +44,7 @@ The registry feature spans several files:
 ```mermaid
 graph TB
 App["App.tsx<br/>Parent state & routing"] --> Registry["BinderRegistryView.tsx<br/>List, filters, sort, selection, export"]
+Registry --> ListControls["ListControls.tsx<br/>SortableTh, SortSelect, FilterSelect"]
 Registry --> Drawer["BinderDetailDrawer.tsx<br/>Edit, circulate, delete"]
 Registry --> Api["api.ts<br/>HTTP client"]
 Drawer --> Api
@@ -45,18 +54,21 @@ Api --> Server["server.ts<br/>REST endpoints"]
 **Diagram sources**
 - [App.tsx:218-239](file://src/App.tsx#L218-L239)
 - [BinderRegistryView.tsx:42-62](file://src/components/BinderRegistryView.tsx#L42-L62)
+- [ListControls.tsx:70-109](file://src/components/ListControls.tsx#L70-L109)
 - [BinderDetailDrawer.tsx:32-39](file://src/components/BinderDetailDrawer.tsx#L32-L39)
 - [api.ts:161-173](file://src/lib/api.ts#L161-L173)
 - [server.ts:1708-1851](file://server.ts#L1708-L1851)
 
 **Section sources**
 - [BinderRegistryView.tsx:1-62](file://src/components/BinderRegistryView.tsx#L1-L62)
+- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
 - [App.tsx:34-109](file://src/App.tsx#L34-L109)
 - [api.ts:161-173](file://src/lib/api.ts#L161-L173)
 - [types.ts:1-66](file://src/types.ts#L1-L66)
 
 ## Core Components
 - BinderRegistryView: Renders the registry toolbar (search, filters, sort, view mode), filter panel, selection bar, bulk relocate dialog, table/grid views, and actions like CSV export and batch scanning.
+- ListControls: Provides reusable list components including `SortableTh`, `SortSelect`, `FilterSelect`, and a shared toolbar pattern for search, counts, and filter clearing.
 - App: Holds global registry filters and sort state, loads reference data and filtered binders, debounces filter changes, and wires up navigation and refresh callbacks.
 - api: Provides typed methods for listing binders with query parameters, updating/deleting binders, circulation actions, and bulk relocation.
 - BinderDetailDrawer: Loads a single binder, edits indexed metadata, performs circulation actions (borrow/return/relocate/missing), and deletes records.
@@ -69,6 +81,7 @@ Key responsibilities:
 
 **Section sources**
 - [BinderRegistryView.tsx:63-155](file://src/components/BinderRegistryView.tsx#L63-L155)
+- [ListControls.tsx:70-109](file://src/components/ListControls.tsx#L70-L109)
 - [App.tsx:75-98](file://src/App.tsx#L75-L98)
 - [api.ts:161-173](file://src/lib/api.ts#L161-L173)
 - [BinderDetailDrawer.tsx:101-164](file://src/components/BinderDetailDrawer.tsx#L101-L164)
@@ -163,6 +176,60 @@ Refresh --> End
 - [BinderRegistryView.tsx:157-315](file://src/components/BinderRegistryView.tsx#L157-L315)
 - [BinderRegistryView.tsx:382-544](file://src/components/BinderRegistryView.tsx#L382-L544)
 - [App.tsx:75-98](file://src/App.tsx#L75-L98)
+
+### Sortable Column Headers
+- The table header uses `SortableTh` for sortable columns: Binder Name, Binder ID, Status, Category, Cabinet & Shelf, Date Coverage, and Updated.
+- Each `SortableTh` receives `label`, `column`, `sortBy`, `sortDir`, and `onSort`.
+- When a column is active, the header shows an ascending or descending arrow; inactive columns show a neutral sort icon.
+- Sorting is delegated to the parent through `onSortChange(sortBy)` and ultimately reflected in the backend query.
+
+```mermaid
+flowchart TD
+Header["Table Header"] --> Th["SortableTh(column, sortBy, sortDir)"]
+Th --> Click["Click header"]
+Click --> OnSort["onSort(column)"]
+OnSort --> Parent["App.onSortChange"]
+Parent --> Query["getBinders(params)"]
+Query --> Server["GET /api/binders?sortBy&sortDir"]
+Server --> Result["Sorted binders"]
+Result --> Render["Re-render table"]
+```
+
+**Diagram sources**
+- [BinderRegistryView.tsx:415-470](file://src/components/BinderRegistryView.tsx#L415-L470)
+- [ListControls.tsx:70-109](file://src/components/ListControls.tsx#L70-L109)
+- [App.tsx:75-98](file://src/App.tsx#L75-L98)
+
+**Section sources**
+- [BinderRegistryView.tsx:415-470](file://src/components/BinderRegistryView.tsx#L415-L470)
+- [ListControls.tsx:70-109](file://src/components/ListControls.tsx#L70-L109)
+
+### Total Binder Counts When Filtered
+- The table header displays the number of currently visible binders.
+- If the parent passes `totalCount`, the header shows “X of Y” where X is the current page result length and Y is the total matching the active filters.
+- This allows users to understand how many binders match their search and filter criteria even when only a subset is rendered.
+
+**Section sources**
+- [BinderRegistryView.tsx:393-398](file://src/components/BinderRegistryView.tsx#L393-L398)
+
+### Hidden Item Counts When Filters Are Active
+- The selection bar shows how many binders are selected.
+- If selections include items not present in the current filtered view, the bar shows a hidden count indicating how many selected binders are excluded by active filters.
+- This clarifies that bulk operations may apply to more binders than those currently visible.
+
+**Section sources**
+- [BinderRegistryView.tsx:320-356](file://src/components/BinderRegistryView.tsx#L320-L356)
+
+### Consistent Filtering Behavior
+- Active filter count is computed from status, category, and cabinet filters.
+- The Filter button highlights when filters are active and shows the active count.
+- Clear Filters resets all three filters at once.
+- Filter changes are passed to the parent, which applies them to the backend query.
+
+**Section sources**
+- [BinderRegistryView.tsx:104-106](file://src/components/BinderRegistryView.tsx#L104-L106)
+- [BinderRegistryView.tsx:186-197](file://src/components/BinderRegistryView.tsx#L186-L197)
+- [BinderRegistryView.tsx:253-317](file://src/components/BinderRegistryView.tsx#L253-L317)
 
 ### CRUD Operations
 - Create: Not performed directly in this view. New binders are created through the batch scanner workflow, which commits items via `api.commitBatch` and refreshes the registry.
@@ -372,7 +439,8 @@ App->>Api : getLocations/getCategories/getBinders
   - Types: `Binder`, `CategoryItem`, `LocationItem`
   - API client: `api.getBinders`, `api.bulkRelocate`
   - Utilities: `downloadCsv`, `formatShortDateTime`
-  - Subcomponents: `CoverThumbnail`, `StatusIndicator`
+  - Subcomponents: `CoverThumbnail`, `StatusIndicator`, `SortableTh`, `SortSelect`
+- ListControls provides reusable sorting and filtering UI primitives.
 - App depends on:
   - API client: `api.getLocations`, `api.getCategories`, `api.getBinders`
   - Child components: `BinderRegistryView`, `BinderDetailDrawer`, others
@@ -388,6 +456,7 @@ Registry --> Api["api.ts"]
 Registry --> Utils["imageUtils.ts"]
 Registry --> Cover["CoverThumbnail.tsx"]
 Registry --> Status["StatusIndicator.tsx"]
+Registry --> ListControls["ListControls.tsx"]
 App["App.tsx"] --> Api
 App --> Registry
 App --> Drawer["BinderDetailDrawer.tsx"]
@@ -397,6 +466,7 @@ Api --> Server["server.ts"]
 
 **Diagram sources**
 - [BinderRegistryView.tsx:1-18](file://src/components/BinderRegistryView.tsx#L1-L18)
+- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
 - [App.tsx:1-19](file://src/App.tsx#L1-L19)
 - [BinderDetailDrawer.tsx:1-20](file://src/components/BinderDetailDrawer.tsx#L1-L20)
 - [api.ts:1-15](file://src/lib/api.ts#L1-L15)
@@ -404,6 +474,7 @@ Api --> Server["server.ts"]
 
 **Section sources**
 - [BinderRegistryView.tsx:1-18](file://src/components/BinderRegistryView.tsx#L1-L18)
+- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
 - [App.tsx:1-19](file://src/App.tsx#L1-L19)
 - [BinderDetailDrawer.tsx:1-20](file://src/components/BinderDetailDrawer.tsx#L1-L20)
 - [api.ts:1-15](file://src/lib/api.ts#L1-L15)
@@ -413,6 +484,7 @@ Api --> Server["server.ts"]
 - Debounced filter queries: App debounces filter changes to avoid excessive network requests.
 - Local selection and bulk operations: Selection state is kept in-memory for responsiveness; only bulk relocate triggers a network call.
 - Efficient column rendering: Table and grid render minimal text and thumbnails; avoid heavy computations in render loops.
+- Sortable headers: `SortableTh` avoids unnecessary re-renders by computing active state locally.
 - Potential improvements:
   - Add server-side pagination and infinite scrolling for large datasets.
   - Cache reference data (locations/categories) longer and invalidate on mutations.
@@ -429,14 +501,20 @@ Api --> Server["server.ts"]
   - Ensure a valid target location exists and at least one binder is selected. Errors are displayed in the bulk relocate dialog.
 - Refresh issues:
   - After mutations, ensure `onRefresh()` or `onUpdated()` is called to reload data.
+- Sorting inconsistencies:
+  - Verify that `sortBy` and `sortDir` are passed to the backend query and that `SortableTh` columns use the same `column` keys.
+- Filter count mismatches:
+  - Confirm that `activeFilterCount` reflects status, category, and cabinet filters and that Clear Filters resets all three.
 
 **Section sources**
 - [api.ts:17-30](file://src/lib/api.ts#L17-L30)
 - [server.ts:1708-1851](file://server.ts#L1708-L1851)
 - [BinderRegistryView.tsx:141-155](file://src/components/BinderRegistryView.tsx#L141-L155)
 - [BinderDetailDrawer.tsx:101-164](file://src/components/BinderDetailDrawer.tsx#L101-L164)
+- [BinderRegistryView.tsx:104-106](file://src/components/BinderRegistryView.tsx#L104-L106)
+- [BinderRegistryView.tsx:415-470](file://src/components/BinderRegistryView.tsx#L415-L470)
 
 ## Conclusion
-The Binder Registry View provides a comprehensive interface for managing physical binders with robust search, filtering, sorting, selection, and bulk operations. It integrates tightly with the detail drawer for editing and circulation, and relies on explicit refresh patterns for synchronization with the backend. Status management and location tracking are enforced server-side, ensuring consistent inventory state across the system.
+The Binder Registry View provides a comprehensive interface for managing physical binders with robust search, filtering, sorting, selection, and bulk operations. It integrates tightly with the detail drawer for editing and circulation, and relies on explicit refresh patterns for synchronization with the backend. Status management and location tracking are enforced server-side, ensuring consistent inventory state across the system. The addition of sortable column headers, total binder counts when filtered, and hidden item counts when filters are active improves clarity and consistency for users working with large binder inventories.
 
 [No sources needed since this section summarizes without analyzing specific files]

@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: frontend_app
-title: DocClassifier Frontend Application
+title: Frontend Application Shell & Feature Views
 scope:
     - src/
 source_files: []

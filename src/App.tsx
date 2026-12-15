@@ -4,6 +4,12 @@ import { Binder, CategoryItem, LocationItem } from './types';
 import { api } from './lib/api';
 import { isBinderOverdue } from './lib/imageUtils';
 import { BINDER_SORT_COLUMNS, type BinderSortKey } from './lib/listSort';
+import {
+  applyResidualBinderFilters,
+  normalizeBinderColumnFilters,
+  type BinderColumnFilters,
+} from './lib/binderFilters';
+import { loadFilterState, saveFilterState } from './lib/filterPersistence';
 import { NavSection, Sidebar } from './components/Sidebar';
 import { QuickFindModal } from './components/QuickFindModal';
 import { BinderDetailDrawer } from './components/BinderDetailDrawer';
@@ -17,6 +23,27 @@ import { AuditsView } from './components/AuditsView';
 import { QrLabelsView } from './components/QrLabelsView';
 import { ReportsView } from './components/ReportsView';
 import { EngineView } from './components/EngineView';
+
+const REGISTRY_FILTER_STORAGE_KEY = 'binders';
+
+type PersistedRegistryFilters = {
+  search?: string;
+  statusFilter?: string;
+  categoryFilter?: number | '';
+  cabinetFilter?: string;
+  columnFilters?: unknown;
+};
+
+function loadRegistryFilterState() {
+  const raw = loadFilterState<PersistedRegistryFilters>(REGISTRY_FILTER_STORAGE_KEY, {});
+  return {
+    search: typeof raw.search === 'string' ? raw.search : '',
+    statusFilter: typeof raw.statusFilter === 'string' ? raw.statusFilter : '',
+    categoryFilter: typeof raw.categoryFilter === 'number' ? raw.categoryFilter : ('' as const),
+    cabinetFilter: typeof raw.cabinetFilter === 'string' ? raw.cabinetFilter : '',
+    columnFilters: normalizeBinderColumnFilters(raw.columnFilters),
+  };
+}
 
 const VIEW_TITLES: Record<NavSection, string> = {
   binders: 'All Binders',
@@ -44,14 +71,30 @@ export default function App() {
   const [loadingBinders, setLoadingBinders] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  // Registry filters
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<number | ''>('');
-  const [cabinetFilter, setCabinetFilter] = useState('');
+  // Registry filters (persisted per view so users return to their configuration)
+  const [initialRegistryFilters] = useState(loadRegistryFilterState);
+  const [search, setSearch] = useState(initialRegistryFilters.search);
+  const [statusFilter, setStatusFilter] = useState(initialRegistryFilters.statusFilter);
+  const [categoryFilter, setCategoryFilter] = useState<number | ''>(
+    initialRegistryFilters.categoryFilter,
+  );
+  const [cabinetFilter, setCabinetFilter] = useState(initialRegistryFilters.cabinetFilter);
+  const [columnFilters, setColumnFilters] = useState<BinderColumnFilters>(
+    initialRegistryFilters.columnFilters,
+  );
   const [sortBy, setSortBy] = useState<BinderSortKey>('updatedAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const listRequestSeqRef = useRef(0);
+
+  useEffect(() => {
+    saveFilterState(REGISTRY_FILTER_STORAGE_KEY, {
+      search,
+      statusFilter,
+      categoryFilter,
+      cabinetFilter,
+      columnFilters,
+    } satisfies PersistedRegistryFilters);
+  }, [search, statusFilter, categoryFilter, cabinetFilter, columnFilters]);
 
   // Modals & Drawers
   const [quickFindOpen, setQuickFindOpen] = useState(false);
@@ -83,12 +126,22 @@ export default function App() {
         status: statusFilter,
         categoryId: categoryFilter,
         cabinet: cabinetFilter,
+        statusIn: columnFilters.statuses,
+        categoryIds: columnFilters.categoryIds,
+        cabinetIn: columnFilters.cabinets,
+        shelfIn: columnFilters.shelves,
+        dueDateBefore: columnFilters.dueDateBefore,
+        dueDateAfter: columnFilters.dueDateAfter,
+        dateCoverageContains: columnFilters.dateCoverage.trim(),
+        borrowerContains: columnFilters.borrower.trim(),
+        qrTokenPrefix: columnFilters.qrToken.trim(),
+        binderCodePrefix: columnFilters.binderCode.trim(),
         sortBy,
         sortDir,
       });
       // Discard stale responses so a slow earlier query cannot overwrite a newer one.
       if (seq !== listRequestSeqRef.current) return;
-      setFilteredBinders(rows);
+      setFilteredBinders(applyResidualBinderFilters(rows, columnFilters));
       setLoadError('');
     } catch (err: unknown) {
       if (seq !== listRequestSeqRef.current) return;
@@ -96,7 +149,7 @@ export default function App() {
     } finally {
       if (seq === listRequestSeqRef.current) setLoadingBinders(false);
     }
-  }, [search, statusFilter, categoryFilter, cabinetFilter, sortBy, sortDir]);
+  }, [search, statusFilter, categoryFilter, cabinetFilter, columnFilters, sortBy, sortDir]);
 
   const refreshAll = useCallback(() => {
     loadReferenceData();
@@ -237,6 +290,8 @@ export default function App() {
                 onCategoryFilterChange={setCategoryFilter}
                 cabinetFilter={cabinetFilter}
                 onCabinetFilterChange={setCabinetFilter}
+                columnFilters={columnFilters}
+                onColumnFiltersChange={setColumnFilters}
                 sortBy={sortBy}
                 sortDir={sortDir}
                 onSortChange={handleSortChange}

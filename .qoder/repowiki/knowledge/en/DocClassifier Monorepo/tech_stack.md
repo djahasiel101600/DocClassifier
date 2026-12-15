@@ -1,1 +1,0 @@
-Node.js + Express + TypeScript + Vite + React + Tailwind CSS for the API+frontend container; Python 3.12 + FastAPI + PaddleOCR 3.x (PP-OCRv5) for the OCR engine; SQLite via `better-sqlite3` for persistence; Docker Compose as the single deployment entry point.

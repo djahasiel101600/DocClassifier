@@ -9,6 +9,7 @@ import { up as initialSchema } from './migrations/001-initial-schema.ts';
 import { up as ocrDocumentSchemasMigration } from './migrations/002-ocr-document-schemas.ts';
 import { up as engineRunsMigration } from './migrations/003-engine-runs.ts';
 import { up as fieldCorrectionsMigration } from './migrations/004-field-corrections.ts';
+import { up as circulationLogActionsMigration } from './migrations/005-circulation-log-actions.ts';
 import type { OcrMetadataField } from './src/types.ts';
 import {
   BINDER_SORT_COLUMNS,
@@ -108,6 +109,7 @@ if (!ocrDocumentSchemasMigrationApplied) {
 for (const [id, migrate] of [
   ['003-engine-runs', engineRunsMigration],
   ['004-field-corrections', fieldCorrectionsMigration],
+  ['005-circulation-log-actions', circulationLogActionsMigration],
 ] as const) {
   const applied = db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?').get(id);
   if (!applied) {
@@ -250,6 +252,35 @@ function parseJsonArray(value: unknown): OcrMetadataField[] {
 // Escapes LIKE wildcards so user search terms match literally; pair with ESCAPE '!'.
 function escapeLike(value: string): string {
   return value.replace(/[!%_]/g, '!$&');
+}
+
+const VALID_BINDER_STATUSES = new Set(['available', 'borrowed', 'relocated', 'missing']);
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Comma-separated query params (`statusIn=available,missing`) are trimmed and
+// de-duplicated; empty entries are dropped so trailing commas are harmless.
+function parseCsvParam(raw: unknown): string[] {
+  if (typeof raw !== 'string') return [];
+  const seen = new Set<string>();
+  for (const part of raw.split(',')) {
+    const value = part.trim();
+    if (value) seen.add(value);
+  }
+  return Array.from(seen);
+}
+
+function parseDateOnlyParam(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  return DATE_ONLY_RE.test(value) ? value : null;
+}
+
+function parseBinderIds(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const ids = raw
+    .map(Number)
+    .filter((n: number) => Number.isInteger(n) && n > 0);
+  return Array.from(new Set(ids));
 }
 
 const BINDER_SELECT_SQL = `
@@ -997,7 +1028,7 @@ app.get('/api/binders', (req: Request, res: Response) => {
       params.push(like, like, like, like, like, like, like, like, like, like, like);
     }
 
-    if (status && ['available', 'borrowed', 'relocated', 'missing'].includes(status)) {
+    if (status && VALID_BINDER_STATUSES.has(status)) {
       whereClauses.push(`b.status = ?`);
       params.push(status);
     }
@@ -1019,6 +1050,76 @@ app.get('/api/binders', (req: Request, res: Response) => {
 
     if (overdueOnly) {
       whereClauses.push(`b.status = 'borrowed' AND b.due_date IS NOT NULL AND date(b.due_date) < date('now')`);
+    }
+
+    // Dynamic facet filters. Every value is parameterized and every column
+    // reference is a fixed literal, so user input can never reach the SQL text.
+    const statusIn = parseCsvParam(req.query.statusIn).filter((value) => VALID_BINDER_STATUSES.has(value));
+    if (statusIn.length > 0) {
+      whereClauses.push(`b.status IN (${statusIn.map(() => '?').join(', ')})`);
+      params.push(...statusIn);
+    }
+
+    const categoryIds = parseCsvParam(req.query.categoryIds)
+      .map(Number)
+      .filter((id) => Number.isInteger(id) && id > 0);
+    if (categoryIds.length > 0) {
+      whereClauses.push(`b.category_id IN (${categoryIds.map(() => '?').join(', ')})`);
+      params.push(...categoryIds);
+    }
+
+    const cabinetIn = parseCsvParam(req.query.cabinetIn);
+    if (cabinetIn.length > 0) {
+      whereClauses.push(`l.cabinet IN (${cabinetIn.map(() => '?').join(', ')})`);
+      params.push(...cabinetIn);
+    }
+
+    const shelfIn = parseCsvParam(req.query.shelfIn);
+    if (shelfIn.length > 0) {
+      whereClauses.push(`l.shelf IN (${shelfIn.map(() => '?').join(', ')})`);
+      params.push(...shelfIn);
+    }
+
+    const dueDateBefore = parseDateOnlyParam(req.query.dueDateBefore);
+    if (dueDateBefore) {
+      whereClauses.push(`b.due_date IS NOT NULL AND date(b.due_date) <= date(?)`);
+      params.push(dueDateBefore);
+    }
+
+    const dueDateAfter = parseDateOnlyParam(req.query.dueDateAfter);
+    if (dueDateAfter) {
+      whereClauses.push(`b.due_date IS NOT NULL AND date(b.due_date) >= date(?)`);
+      params.push(dueDateAfter);
+    }
+
+    const dateCoverageContains = typeof req.query.dateCoverageContains === 'string'
+      ? req.query.dateCoverageContains.trim()
+      : '';
+    if (dateCoverageContains) {
+      whereClauses.push(`COALESCE(b.date_coverage, '') LIKE ? ESCAPE '!'`);
+      params.push(`%${escapeLike(dateCoverageContains)}%`);
+    }
+
+    const borrowerContains = typeof req.query.borrowerContains === 'string'
+      ? req.query.borrowerContains.trim()
+      : '';
+    if (borrowerContains) {
+      whereClauses.push(`COALESCE(b.current_borrower, '') LIKE ? ESCAPE '!'`);
+      params.push(`%${escapeLike(borrowerContains)}%`);
+    }
+
+    const qrTokenPrefix = typeof req.query.qrTokenPrefix === 'string' ? req.query.qrTokenPrefix.trim() : '';
+    if (qrTokenPrefix) {
+      whereClauses.push(`b.qr_token LIKE ? ESCAPE '!'`);
+      params.push(`${escapeLike(qrTokenPrefix)}%`);
+    }
+
+    const binderCodePrefix = typeof req.query.binderCodePrefix === 'string'
+      ? req.query.binderCodePrefix.trim()
+      : '';
+    if (binderCodePrefix) {
+      whereClauses.push(`b.binder_code LIKE ? ESCAPE '!'`);
+      params.push(`${escapeLike(binderCodePrefix)}%`);
     }
 
     const sortKeyRaw = typeof req.query.sortBy === 'string' ? req.query.sortBy : '';
@@ -1861,6 +1962,246 @@ app.post('/api/binders/bulk-relocate', (req: Request, res: Response) => {
   tx();
 
   res.json({ updatedCount: binderIds.length });
+});
+
+// Bulk status change (available / borrowed / relocated / missing)
+app.post('/api/binders/bulk-status', (req: Request, res: Response) => {
+  const binderIds = parseBinderIds(req.body?.binderIds);
+  const status = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
+  if (binderIds.length === 0 || !VALID_BINDER_STATUSES.has(status)) {
+    res.status(400).json({ error: 'Select binders and a valid status.' });
+    return;
+  }
+
+  const rawActor = typeof req.body?.actorName === 'string' ? req.body.actorName.trim() : '';
+  const actorName = rawActor || 'Records Desk';
+  const department = typeof req.body?.department === 'string' && req.body.department.trim() ? req.body.department.trim() : null;
+  const dueDate = typeof req.body?.dueDate === 'string' && req.body.dueDate.trim() ? req.body.dueDate.trim() : null;
+  const notes = typeof req.body?.notes === 'string' && req.body.notes.trim()
+    ? req.body.notes.trim()
+    : `Bulk status change to ${status}`;
+
+  if (status === 'borrowed' && !rawActor) {
+    res.status(400).json({ error: 'Borrower or handler name is required when marking binders as borrowed.' });
+    return;
+  }
+
+  let targetLocationId: number | null = null;
+  if (req.body?.targetLocationId !== undefined && req.body?.targetLocationId !== null && req.body?.targetLocationId !== '') {
+    const parsed = Number(req.body.targetLocationId);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      res.status(400).json({ error: 'Invalid target shelf.' });
+      return;
+    }
+    targetLocationId = parsed;
+  }
+  if (targetLocationId !== null) {
+    const locExists = db.prepare(`SELECT id FROM locations WHERE id = ?`).get(targetLocationId);
+    if (!locExists) {
+      res.status(404).json({ error: 'Target location does not exist.' });
+      return;
+    }
+  }
+
+  const selectOld = db.prepare(`
+    SELECT id, status, location_id, home_location_id, current_borrower, borrower_dept, due_date
+    FROM binders WHERE id = ?
+  `);
+  const updateStmt = db.prepare(`
+    UPDATE binders
+    SET status = ?, location_id = ?, home_location_id = ?,
+        current_borrower = ?, borrower_dept = ?, due_date = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `);
+  const logStmt = db.prepare(`
+    INSERT INTO circulation_logs (
+      binder_id, action, from_location_id, to_location_id, actor_name, department, due_date, notes
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  let updatedCount = 0;
+  const tx = db.transaction(() => {
+    for (const id of binderIds) {
+      const prev = selectOld.get(id) as {
+        id: number;
+        status: string;
+        location_id: number | null;
+        home_location_id: number | null;
+        current_borrower: string | null;
+        borrower_dept: string | null;
+        due_date: string | null;
+      } | undefined;
+      if (!prev) continue;
+
+      const prevLocation = prev.location_id != null ? Number(prev.location_id) : null;
+      const prevHome = prev.home_location_id != null ? Number(prev.home_location_id) : prevLocation;
+      let nextLocation: number | null = prevLocation;
+      let nextHome: number | null = prevHome;
+      let nextBorrower: string | null = prev.current_borrower;
+      let nextDept: string | null = prev.borrower_dept;
+      let nextDue: string | null = prev.due_date;
+      let logAction = 'marked_missing';
+      const logFrom: number | null = prevLocation;
+      let logTo: number | null = null;
+      let logDept: string | null = null;
+      let logDue: string | null = null;
+
+      if (status === 'available') {
+        nextLocation = prevLocation ?? prevHome;
+        nextHome = prevHome ?? nextLocation;
+        nextBorrower = null;
+        nextDept = null;
+        nextDue = null;
+        logAction = 'returned';
+        logTo = nextLocation;
+      } else if (status === 'borrowed') {
+        nextLocation = null;
+        nextBorrower = rawActor;
+        nextDept = department;
+        nextDue = dueDate;
+        logAction = 'borrowed';
+        logDept = department;
+        logDue = dueDate;
+      } else if (status === 'relocated') {
+        nextLocation = targetLocationId ?? prevLocation;
+        nextBorrower = null;
+        nextDept = null;
+        nextDue = null;
+        logAction = 'relocated';
+        logTo = nextLocation;
+      } else {
+        // missing: shelf assignment clears, matching the single circulate action.
+        nextLocation = null;
+        logAction = 'marked_missing';
+      }
+
+      updateStmt.run(status, nextLocation, nextHome, nextBorrower, nextDept, nextDue, id);
+      logStmt.run(id, logAction, logFrom, logTo, actorName, logDept, logDue, notes);
+      updatedCount++;
+    }
+  });
+  tx();
+
+  res.json({ updatedCount });
+});
+
+// Bulk category reassignment
+app.post('/api/binders/bulk-category', (req: Request, res: Response) => {
+  const binderIds = parseBinderIds(req.body?.binderIds);
+  if (binderIds.length === 0) {
+    res.status(400).json({ error: 'Select at least one binder.' });
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(req.body ?? {}, 'categoryId')) {
+    res.status(400).json({ error: 'Choose a target category.' });
+    return;
+  }
+
+  const rawCategoryId = req.body.categoryId;
+  const categoryId: number | null = rawCategoryId === null || rawCategoryId === '' ? null : Number(rawCategoryId);
+  if (categoryId !== null && (!Number.isInteger(categoryId) || categoryId <= 0)) {
+    res.status(400).json({ error: 'Invalid category.' });
+    return;
+  }
+
+  let nextPrefix = 'Uncategorized';
+  if (categoryId !== null) {
+    const category = db.prepare(`SELECT id, code_prefix FROM categories WHERE id = ?`).get(categoryId) as
+      | { id: number; code_prefix: string }
+      | undefined;
+    if (!category) {
+      res.status(404).json({ error: 'Target category does not exist.' });
+      return;
+    }
+    nextPrefix = category.code_prefix;
+  }
+
+  const actorName = typeof req.body?.actorName === 'string' && req.body.actorName.trim()
+    ? req.body.actorName.trim()
+    : 'Records Desk';
+  const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : '';
+
+  const selectOld = db.prepare(`
+    SELECT b.id, b.category_id, c.code_prefix
+    FROM binders b
+    LEFT JOIN categories c ON b.category_id = c.id
+    WHERE b.id = ?
+  `);
+  const updateStmt = db.prepare(`
+    UPDATE binders SET category_id = ?, updated_at = datetime('now') WHERE id = ?
+  `);
+  const logStmt = db.prepare(`
+    INSERT INTO circulation_logs (binder_id, action, actor_name, notes)
+    VALUES (?, 'categorized', ?, ?)
+  `);
+
+  let updatedCount = 0;
+  const tx = db.transaction(() => {
+    for (const id of binderIds) {
+      const prev = selectOld.get(id) as
+        | { id: number; category_id: number | null; code_prefix: string | null }
+        | undefined;
+      if (!prev) continue;
+      const prevCategoryId = prev.category_id != null ? Number(prev.category_id) : null;
+      if (prevCategoryId === categoryId) continue;
+      updateStmt.run(categoryId, id);
+      logStmt.run(
+        id,
+        actorName,
+        notes || `Category reassigned: ${prev.code_prefix || 'Uncategorized'} → ${nextPrefix}`,
+      );
+      updatedCount++;
+    }
+  });
+  tx();
+
+  res.json({ updatedCount });
+});
+
+// Bulk borrower / loan creation
+app.post('/api/binders/bulk-loan', (req: Request, res: Response) => {
+  const binderIds = parseBinderIds(req.body?.binderIds);
+  const borrower = typeof req.body?.borrower === 'string' ? req.body.borrower.trim() : '';
+  if (binderIds.length === 0 || !borrower) {
+    res.status(400).json({ error: 'Select binders and provide a borrower name.' });
+    return;
+  }
+  const department = typeof req.body?.department === 'string' && req.body.department.trim()
+    ? req.body.department.trim()
+    : null;
+  const dueDate = typeof req.body?.dueDate === 'string' && req.body.dueDate.trim()
+    ? req.body.dueDate.trim()
+    : null;
+  const notes = typeof req.body?.notes === 'string' && req.body.notes.trim()
+    ? req.body.notes.trim()
+    : 'Bulk loan creation';
+
+  const selectOld = db.prepare(`SELECT id, location_id FROM binders WHERE id = ?`);
+  const updateStmt = db.prepare(`
+    UPDATE binders
+    SET status = 'borrowed', location_id = NULL,
+        current_borrower = ?, borrower_dept = ?, due_date = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `);
+  const logStmt = db.prepare(`
+    INSERT INTO circulation_logs (
+      binder_id, action, from_location_id, to_location_id, actor_name, department, due_date, notes
+    ) VALUES (?, 'borrowed', ?, NULL, ?, ?, ?, ?)
+  `);
+
+  let updatedCount = 0;
+  const tx = db.transaction(() => {
+    for (const id of binderIds) {
+      const prev = selectOld.get(id) as { id: number; location_id: number | null } | undefined;
+      if (!prev) continue;
+      updateStmt.run(borrower, department, dueDate, id);
+      logStmt.run(id, prev.location_id ?? null, borrower, department, dueDate, notes);
+      updatedCount++;
+    }
+  });
+  tx();
+
+  res.json({ updatedCount });
 });
 
 // Locations CRUD

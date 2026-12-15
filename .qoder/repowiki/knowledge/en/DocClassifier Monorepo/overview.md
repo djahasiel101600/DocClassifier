@@ -1,1 +1,0 @@
-Top-level monorepo that composes a Node/Express API, a React/Vite frontend, and a PaddleOCR FastAPI engine into a single Docker Compose deployment with shared dataset volumes.

@@ -2,6 +2,7 @@ import {
   AuditDetail,
   AuditSummary,
   Binder,
+  BinderStatus,
   CategoryItem,
   CirculationAction,
   CirculationLog,
@@ -39,6 +40,17 @@ export interface BinderQueryParams {
   overdueOnly?: boolean;
   sortBy?: BinderSortKey;
   sortDir?: 'asc' | 'desc';
+  // Dynamic facet filters (all optional; omitted params reproduce today's output)
+  statusIn?: string[];
+  categoryIds?: number[];
+  cabinetIn?: string[];
+  shelfIn?: string[];
+  dueDateBefore?: string;
+  dueDateAfter?: string;
+  dateCoverageContains?: string;
+  borrowerContains?: string;
+  qrTokenPrefix?: string;
+  binderCodePrefix?: string;
 }
 
 // What the scanner is talking to. Reported from configuration, not probed, so
@@ -167,6 +179,16 @@ export const api = {
     if (params.locationId) qs.set('locationId', String(params.locationId));
     if (params.cabinet) qs.set('cabinet', params.cabinet);
     if (params.overdueOnly) qs.set('overdueOnly', 'true');
+    if (params.statusIn?.length) qs.set('statusIn', params.statusIn.join(','));
+    if (params.categoryIds?.length) qs.set('categoryIds', params.categoryIds.join(','));
+    if (params.cabinetIn?.length) qs.set('cabinetIn', params.cabinetIn.join(','));
+    if (params.shelfIn?.length) qs.set('shelfIn', params.shelfIn.join(','));
+    if (params.dueDateBefore) qs.set('dueDateBefore', params.dueDateBefore);
+    if (params.dueDateAfter) qs.set('dueDateAfter', params.dueDateAfter);
+    if (params.dateCoverageContains) qs.set('dateCoverageContains', params.dateCoverageContains);
+    if (params.borrowerContains) qs.set('borrowerContains', params.borrowerContains);
+    if (params.qrTokenPrefix) qs.set('qrTokenPrefix', params.qrTokenPrefix);
+    if (params.binderCodePrefix) qs.set('binderCodePrefix', params.binderCodePrefix);
     if (params.sortBy) qs.set('sortBy', params.sortBy);
     if (params.sortDir) qs.set('sortDir', params.sortDir);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
@@ -293,6 +315,43 @@ export const api = {
     return request<{ updatedCount: number }>('/api/binders/bulk-relocate', {
       method: 'POST',
       body: JSON.stringify({ binderIds, targetLocationId, actorName, notes }),
+    });
+  },
+
+  bulkStatus(
+    binderIds: number[],
+    payload: {
+      status: BinderStatus;
+      actorName?: string;
+      department?: string;
+      dueDate?: string;
+      notes?: string;
+      targetLocationId?: number | null;
+    }
+  ): Promise<{ updatedCount: number }> {
+    return request<{ updatedCount: number }>('/api/binders/bulk-status', {
+      method: 'POST',
+      body: JSON.stringify({ binderIds, ...payload }),
+    });
+  },
+
+  bulkCategory(
+    binderIds: number[],
+    payload: { categoryId: number | null; actorName?: string; notes?: string }
+  ): Promise<{ updatedCount: number }> {
+    return request<{ updatedCount: number }>('/api/binders/bulk-category', {
+      method: 'POST',
+      body: JSON.stringify({ binderIds, ...payload }),
+    });
+  },
+
+  bulkLoan(
+    binderIds: number[],
+    payload: { borrower: string; department?: string; dueDate?: string; notes?: string }
+  ): Promise<{ updatedCount: number }> {
+    return request<{ updatedCount: number }>('/api/binders/bulk-loan', {
+      method: 'POST',
+      body: JSON.stringify({ binderIds, ...payload }),
     });
   },
 

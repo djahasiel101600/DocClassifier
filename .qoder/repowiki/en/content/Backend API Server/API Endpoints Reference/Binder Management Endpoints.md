@@ -5,6 +5,7 @@
 - [server.ts](file://server.ts)
 - [api.ts](file://src/lib/api.ts)
 - [types.ts](file://src/types.ts)
+- [listSort.ts](file://src/lib/listSort.ts)
 </cite>
 
 ## Table of Contents
@@ -33,26 +34,31 @@ end
 subgraph "Client Library"
 C["Frontend API Client<br/>src/lib/api.ts"]
 T["TypeScript Types<br/>src/types.ts"]
+L["Sorting Configuration<br/>src/lib/listSort.ts"]
 end
 C --> S
 S --> DB
 C --> T
+S --> L
 ```
 
 **Diagram sources**
 - [server.ts:958-1034](file://server.ts#L958-L1034)
 - [api.ts:161-177](file://src/lib/api.ts#L161-L177)
 - [types.ts:34-66](file://src/types.ts#L34-L66)
+- [listSort.ts:15-32](file://src/lib/listSort.ts#L15-L32)
 
 **Section sources**
 - [server.ts:958-1034](file://server.ts#L958-L1034)
 - [api.ts:161-177](file://src/lib/api.ts#L161-L177)
 - [types.ts:34-66](file://src/types.ts#L34-L66)
+- [listSort.ts:15-32](file://src/lib/listSort.ts#L15-L32)
 
 ## Core Components
 - Binder object model and statuses are defined in TypeScript types.
 - The server implements all binder CRUD endpoints, including list with filters/sort, single retrieval, batch creation, partial update, deletion, circulation actions, bulk relocation, duplicate checks, and field corrections.
 - The client library exposes typed methods that map to these endpoints.
+- Sorting configuration is centralized in a shared module so both server and client use the same allowed sort keys and SQL expressions.
 
 Key data structures:
 - BinderStatus: available, borrowed, relocated, missing
@@ -63,6 +69,7 @@ Key data structures:
 - [types.ts:1-10](file://src/types.ts#L1-L10)
 - [types.ts:34-66](file://src/types.ts#L34-L66)
 - [server.ts:181-219](file://server.ts#L181-L219)
+- [listSort.ts:15-32](file://src/lib/listSort.ts#L15-L32)
 
 ## Architecture Overview
 Binder endpoints follow a consistent pattern:
@@ -76,8 +83,11 @@ Binder endpoints follow a consistent pattern:
 sequenceDiagram
 participant FE as "Frontend"
 participant API as "Express Routes<br/>server.ts"
+participant SORT as "Sorting Config<br/>listSort.ts"
 participant DB as "SQLite"
 FE->>API : GET /api/binders?search&status&categoryId&locationId&cabinet&overdueOnly&sortBy&sortDir
+API->>SORT : Resolve sortBy key to SQL columns
+SORT-->>API : sql[] + default direction
 API->>DB : SELECT binders + JOINs with WHERE + ORDER BY
 DB-->>API : Rows
 API-->>FE : Array of Binder objects
@@ -105,6 +115,7 @@ API-->>FE : { binder, logs[] }
 - [server.ts:1524-1571](file://server.ts#L1524-L1571)
 - [server.ts:1693-1706](file://server.ts#L1693-L1706)
 - [server.ts:1085-1125](file://server.ts#L1085-L1125)
+- [listSort.ts:15-32](file://src/lib/listSort.ts#L15-L32)
 
 ## Detailed Component Analysis
 
@@ -118,16 +129,30 @@ API-->>FE : { binder, logs[] }
   - locationId: numeric filter
   - cabinet: exact cabinet name filter
   - overdueOnly: boolean flag to return only borrowed binders with due_date before today
-  - sortBy: title, binderCode, status, updatedAt, createdAt, location
+  - sortBy: supported keys are defined centrally; see below
   - sortDir: asc or desc (default DESC)
 - Response: array of Binder objects.
 
 Search behavior:
 - Search matches title, binder_code, qr_token, unit_code, series_code, date_coverage, metadata_json, ocr_raw_text, current_borrower, cabinet, shelf.
+- User input is escaped so special LIKE characters such as %, _, and ! are matched literally.
 
 Sorting behavior:
+- Sorting is whitelisted using a centralized configuration.
+- Supported sort keys:
+  - title
+  - binderCode
+  - qrToken
+  - status
+  - category
+  - location
+  - dateCoverage
+  - dueDate
+  - borrower
+  - createdAt
+  - updatedAt
 - Default sort is updatedAt DESC.
-- location sorts by cabinet then shelf.
+- Multi-column keys, such as location, apply the requested direction consistently across all columns.
 
 Filtering behavior:
 - Status must be one of the four allowed values.
@@ -142,8 +167,16 @@ Example request:
 Example response:
 - Array of Binder objects.
 
+**Updated**
+- Added proper LIKE escaping for search terms so wildcard characters are treated literally.
+- Replaced inline sort column mapping with a centralized BINDER_SORT_COLUMNS configuration.
+- Extended supported sort keys to include qrToken, category, dateCoverage, dueDate, and borrower.
+- Ensured multi-column sort keys apply the requested direction consistently.
+
 **Section sources**
 - [server.ts:958-1034](file://server.ts#L958-L1034)
+- [server.ts:247-252](file://server.ts#L247-L252)
+- [listSort.ts:15-32](file://src/lib/listSort.ts#L15-L32)
 - [api.ts:161-173](file://src/lib/api.ts#L161-L173)
 
 ### Retrieve Single Binder
@@ -199,7 +232,7 @@ Duplicate detection:
 **Section sources**
 - [server.ts:1405-1522](file://server.ts#L1405-L1522)
 - [server.ts:453-508](file://server.ts#L453-L508)
-- [api.ts:223-248](file://src/lib/api.ts#L223-L248)
+- [api.ts:223-248](file://src/lib/api.ts#L223-248)
 
 ### Update Binder Metadata
 - Endpoint: PATCH /api/binders/:id
@@ -325,6 +358,7 @@ Status transitions:
 ## Dependency Analysis
 - Server routes depend on SQLite database and helper functions for OCR schema validation, metadata parsing, and binder row mapping.
 - Client library depends on TypeScript types for request/response shapes and uses fetch-based request wrapper.
+- Sorting configuration is shared between server and client through a central module.
 
 ```mermaid
 classDiagram
@@ -393,6 +427,7 @@ Binder --> CirculationLog : "has many"
 - Batch operations run inside database transactions to ensure atomicity; keep batches reasonable in size.
 - OCR metadata validation adds overhead; ensure schemas are minimal and fields are necessary.
 - Cover image storage is filesystem-bound; enforce size limits and consider CDN for serving.
+- Centralized sorting reduces query construction complexity and ensures consistent ordering across clients.
 
 [No sources needed since this section provides general guidance]
 
@@ -404,13 +439,17 @@ Common errors and resolutions:
 - Missing required fields: Provide actorName for borrowed/pulled_out; provide targetLocationId for returned/relocated.
 - OCR metadata validation failures: Ensure metadata keys match schema, required fields are non-empty, select/boolean/number constraints are met.
 - Batch creation failures: Ensure every item has a title; avoid duplicate pre-assigned codes/tokens.
+- Unexpected search results containing wildcards: Ensure your search term does not unintentionally contain %, _, or !. These characters are now escaped so they match literally.
+- Sort errors or unexpected order: Use one of the supported sortBy keys defined in the centralized sorting configuration.
 
 **Section sources**
 - [server.ts:1524-1571](file://server.ts#L1524-L1571)
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
 - [server.ts:1405-1522](file://server.ts#L1405-L1522)
+- [server.ts:247-252](file://server.ts#L247-L252)
+- [listSort.ts:15-32](file://src/lib/listSort.ts#L15-L32)
 
 ## Conclusion
-The binder management API provides robust CRUD operations, OCR metadata validation, circulation tracking, and batch processing. While pagination is not implemented on the list endpoint, clients can manage large datasets locally. Status transitions and location/category assignments are enforced through strict validation and logging, ensuring traceability and auditability.
+The binder management API provides robust CRUD operations, OCR metadata validation, circulation tracking, and batch processing. While pagination is not implemented on the list endpoint, clients can manage large datasets locally. Status transitions and location/category assignments are enforced through strict validation and logging, ensuring traceability and auditability. Search terms are now safely escaped for LIKE queries, and sorting is centralized to guarantee consistent, whitelist-controlled ordering across the system.
 
 [No sources needed since this section summarizes without analyzing specific files]

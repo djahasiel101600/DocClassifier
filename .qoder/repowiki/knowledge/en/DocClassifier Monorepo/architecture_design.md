@@ -1,6 +1,0 @@
-The root orchestrates three runtime services declared in `compose.yaml`:
-- `docclassifier` (Node/Express + Vite) on port 3000, which serves the React SPA and exposes OCR/binder/engine-training endpoints; it calls the engine via the `ENGINE_URL` env var.
-- `docclassifier-engine` (Python/FastAPI + PaddleOCR) on port 8100, built from `Dockerfile.engine`, which loads PP-OCRv5 models baked into the image at build time and serves `/health` for compose health checks.
-- A shared `office-network` external network plus three named volumes (`docclassifier-data`, `docclassifier-engine-models`, `docclassifier-engine-lexicon`) persist the SQLite DB, trained classifier artifacts, and rebuilt lexicon across restarts.
-
-Cross-child wiring is env-driven: the backend reads `ENGINE_URL`, `ENGINE_DEVICE`, `ENGINE_MAX_DIMENSION`, `ENGINE_CONCURRENCY`, `ENGINE_DET_MODEL`, `ENGINE_REC_MODEL`, and `OCR_TRAINING_TOKEN`; the engine reads the same device/model knobs plus `ENGINE_DATASET_DIR=/app/dataset` and `ENGINE_LEXICON_PATH=/app/engine-lexicon/lexicon.json`. Both containers mount `./dataset` so the sample documents live outside images. The `dev` npm script builds the Express server bundle and runs `server.js`, while `build` runs both `tsc --build && esbuild ... vite build` to produce the production artifact consumed by the Docker image.

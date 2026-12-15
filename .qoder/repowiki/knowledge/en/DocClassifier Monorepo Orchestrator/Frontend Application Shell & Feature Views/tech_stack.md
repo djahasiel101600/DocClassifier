@@ -1,0 +1,1 @@
+React 18 (`createRoot`), Tailwind CSS utility classes, lucide-react icons, and a single `lib/api.ts` HTTP client consumed by every view.

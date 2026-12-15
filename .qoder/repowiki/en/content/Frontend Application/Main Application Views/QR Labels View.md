@@ -3,6 +3,7 @@
 <cite>
 **Referenced Files in This Document**
 - [QrLabelsView.tsx](file://src/components/QrLabelsView.tsx)
+- [ListControls.tsx](file://src/components/ListControls.tsx)
 - [QrCodeSvg.tsx](file://src/components/QrCodeSvg.tsx)
 - [api.ts](file://src/lib/api.ts)
 - [types.ts](file://src/types.ts)
@@ -30,44 +31,51 @@ The QR Labels View provides a focused workflow for producing printable QR label 
 
 QR codes are generated client-side using a dedicated SVG component. The backend reserves sequential sticker codes and returns their identifiers so users can print batches ahead of intake. Print output is styled for clean PDF generation through the browser’s print dialog.
 
+Filtering and sorting across lists now use consistent shared controls from the ListControls module, giving uniform search behavior, result counts, and clear-filter actions across indexed binders, unused sticker pools, and shelf locations.
+
 ## Project Structure
-The QR Labels View is implemented as a React component that composes UI state, API calls, and a reusable QR rendering component. Printing relies on CSS media queries to hide controls and show only the label grid.
+The QR Labels View is implemented as a React component that composes UI state, API calls, reusable list controls, and a QR rendering component. Printing relies on CSS media queries to hide controls and show only the label grid.
 
 ```mermaid
 graph TB
 subgraph "Frontend"
 A["QrLabelsView.tsx"]
-B["QrCodeSvg.tsx"]
-C["api.ts"]
-D["types.ts"]
-E["index.css"]
+B["ListControls.tsx"]
+C["QrCodeSvg.tsx"]
+D["api.ts"]
+E["types.ts"]
+F["index.css"]
 end
 subgraph "Backend"
-F["server.ts<br/>/api/stickers/reserved<br/>/api/stickers/reserve"]
+G["server.ts<br/>/api/stickers/reserved<br/>/api/stickers/reserve"]
 end
 A --> B
 A --> C
 A --> D
 A --> E
-C --> F
+A --> F
+D --> G
 ```
 
 **Diagram sources**
-- [QrLabelsView.tsx:1-702](file://src/components/QrLabelsView.tsx#L1-L702)
+- [QrLabelsView.tsx:1-795](file://src/components/QrLabelsView.tsx#L1-L795)
+- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
 - [QrCodeSvg.tsx:1-57](file://src/components/QrCodeSvg.tsx#L1-L57)
 - [api.ts:192-205](file://src/lib/api.ts#L192-L205)
 - [server.ts:1127-1195](file://server.ts#L1127-L1195)
 - [index.css:52-71](file://src/index.css#L52-L71)
 
 **Section sources**
-- [QrLabelsView.tsx:1-702](file://src/components/QrLabelsView.tsx#L1-L702)
+- [QrLabelsView.tsx:1-795](file://src/components/QrLabelsView.tsx#L1-L795)
+- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
 - [QrCodeSvg.tsx:1-57](file://src/components/QrCodeSvg.tsx#L1-L57)
 - [api.ts:192-205](file://src/lib/api.ts#L192-L205)
 - [server.ts:1127-1195](file://server.ts#L1127-L1195)
 - [index.css:52-71](file://src/index.css#L52-L71)
 
 ## Core Components
-- QrLabelsView: Orchestrates tab selection, binder/location selection, batch reservation, range printing, and print queue management.
+- QrLabelsView: Orchestrates tab selection, binder and location selection, batch reservation, range printing, and print queue management. It also wires consistent filtering interfaces for each list.
+- ListToolbar: Shared search input with placeholder text, visible result counts, and optional clear-filters action.
 - QrCodeImage: Renders QR codes from string values into images using a client-side QR library.
 - api: Provides typed methods for reserved sticker operations and other system endpoints.
 - types: Defines data models such as Binder, LocationItem, and ReservedSticker used across the view.
@@ -78,9 +86,14 @@ Key responsibilities:
 - Reserve sequential sticker codes via the backend and display them in a grid.
 - Validate and print ranges of unused stickers.
 - Hide non-printable UI during print and format label cards for consistent page breaks.
+- Provide consistent filtering UX through ListToolbar for binders, locations, and the unused sticker pool.
 
 **Section sources**
 - [QrLabelsView.tsx:25-227](file://src/components/QrLabelsView.tsx#L25-L227)
+- [QrLabelsView.tsx:349-358](file://src/components/QrLabelsView.tsx#L349-L358)
+- [QrLabelsView.tsx:507-516](file://src/components/QrLabelsView.tsx#L507-L516)
+- [QrLabelsView.tsx:639-648](file://src/components/QrLabelsView.tsx#L639-L648)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
 - [QrCodeSvg.tsx:10-56](file://src/components/QrCodeSvg.tsx#L10-L56)
 - [api.ts:192-205](file://src/lib/api.ts#L192-L205)
 - [types.ts:34-66](file://src/types.ts#L34-L66)
@@ -88,18 +101,22 @@ Key responsibilities:
 - [index.css:52-71](file://src/index.css#L52-L71)
 
 ## Architecture Overview
-The QR Labels View integrates frontend state, client-side QR generation, and backend sticker reservation.
+The QR Labels View integrates frontend state, client-side QR generation, backend sticker reservation, and shared list controls for consistent filtering.
 
 ```mermaid
 sequenceDiagram
 participant User as "User"
 participant View as "QrLabelsView"
+participant Toolbar as "ListToolbar"
 participant Svg as "QrCodeImage"
 participant Api as "api.ts"
 participant Server as "server.ts"
 User->>View : Select binders or locations
 View->>Svg : Render QR for each item
 Note over Svg : Generates image from value like "FV : BND : ...<br/>or FV : SHELF : ..."
+User->>Toolbar : Type filter query
+Toolbar-->>View : onQueryChange(value)
+View->>View : Recompute visibleBinders / visibleLocations / poolView
 User->>View : Reserve N blank stickers
 View->>Api : reserveStickers(count)
 Api->>Server : POST /api/stickers/reserve
@@ -114,6 +131,10 @@ View->>View : window.print() after brief delay
 **Diagram sources**
 - [QrLabelsView.tsx:188-227](file://src/components/QrLabelsView.tsx#L188-L227)
 - [QrLabelsView.tsx:591-698](file://src/components/QrLabelsView.tsx#L591-L698)
+- [QrLabelsView.tsx:349-358](file://src/components/QrLabelsView.tsx#L349-L358)
+- [QrLabelsView.tsx:507-516](file://src/components/QrLabelsView.tsx#L507-L516)
+- [QrLabelsView.tsx:639-648](file://src/components/QrLabelsView.tsx#L639-L648)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
 - [QrCodeSvg.tsx:13-33](file://src/components/QrCodeSvg.tsx#L13-L33)
 - [api.ts:192-205](file://src/lib/api.ts#L192-L205)
 - [server.ts:1155-1195](file://server.ts#L1155-L1195)
@@ -128,23 +149,27 @@ This component manages three tabs: indexed binders, pre-print blank stickers, an
 - Range-based printing from the unused pool.
 - Controlled print queuing to ensure DOM repaint before invoking the print dialog.
 - Visual feedback for newly reserved stickers and pool changes.
+- Consistent filtering interfaces for each list using ListToolbar.
 
 Key behaviors:
-- Indexed Binders: renders a grid of selectable binders; prints one label per selected binder with QR payload `FV:BND:<binderCode>:<qrToken>`.
-- Pre-Print Blank Stickers: reserves sequential codes, displays available count, allows loading all unused stickers, and validates range inputs before printing.
-- Shelf-Switch Cards: selects locations and prints cards with QR payload `FV:SHELF:<locationId>`.
+- Indexed Binders: renders a grid of selectable binders; prints one label per selected binder with QR payload `FV:BND:<binderCode>:<qrToken>`. Filtering uses ListToolbar bound to binderQuery and visibleBinders.
+- Pre-Print Blank Stickers: reserves sequential codes, displays available count, allows loading all unused stickers, validates range inputs before printing, and filters the unused pool with ListToolbar.
+- Shelf-Switch Cards: selects locations and prints cards with QR payload `FV:SHELF:<locationId>`. Filtering uses ListToolbar bound to locQuery and visibleLocations.
 
 ```mermaid
 flowchart TD
 Start(["Open QR Labels View"]) --> Tab{"Active Tab?"}
-Tab --> |Indexed| SelectBinders["Select Binders"]
+Tab --> |Indexed| FilterBinders["Use ListToolbar to filter binders"]
+FilterBinders --> SelectBinders["Select Binders"]
 SelectBinders --> PrintIndexed["Print Selected Binder Labels"]
 Tab --> |Preprint| Reserve["Reserve Sequential Stickers"]
 Reserve --> Pool["Load Unused Pool"]
-Pool --> Range{"Range Valid?"}
+Pool --> FilterPool["Use ListToolbar to filter unused pool"]
+FilterPool --> Range{"Range Valid?"}
 Range --> |Yes| PrintRange["Set Active Batch and Print"]
 Range --> |No| ShowError["Show Validation Error"]
-Tab --> |Shelf-Cards| SelectLocations["Select Locations"]
+Tab --> |Shelf-Cards| FilterLocations["Use ListToolbar to filter shelves"]
+FilterLocations --> SelectLocations["Select Locations"]
 SelectLocations --> PrintCards["Print Shelf-Switch Cards"]
 PrintIndexed --> End(["Done"])
 PrintRange --> End
@@ -157,6 +182,9 @@ PrintCards --> End
 - [QrLabelsView.tsx:338-535](file://src/components/QrLabelsView.tsx#L338-L535)
 - [QrLabelsView.tsx:537-588](file://src/components/QrLabelsView.tsx#L537-L588)
 - [QrLabelsView.tsx:591-698](file://src/components/QrLabelsView.tsx#L591-L698)
+- [QrLabelsView.tsx:349-358](file://src/components/QrLabelsView.tsx#L349-L358)
+- [QrLabelsView.tsx:507-516](file://src/components/QrLabelsView.tsx#L507-L516)
+- [QrLabelsView.tsx:639-648](file://src/components/QrLabelsView.tsx#L639-L648)
 
 **Section sources**
 - [QrLabelsView.tsx:25-227](file://src/components/QrLabelsView.tsx#L25-L227)
@@ -164,6 +192,46 @@ PrintCards --> End
 - [QrLabelsView.tsx:338-535](file://src/components/QrLabelsView.tsx#L338-L535)
 - [QrLabelsView.tsx:537-588](file://src/components/QrLabelsView.tsx#L537-L588)
 - [QrLabelsView.tsx:591-698](file://src/components/QrLabelsView.tsx#L591-L698)
+- [QrLabelsView.tsx:349-358](file://src/components/QrLabelsView.tsx#L349-L358)
+- [QrLabelsView.tsx:507-516](file://src/components/QrLabelsView.tsx#L507-L516)
+- [QrLabelsView.tsx:639-648](file://src/components/QrLabelsView.tsx#L639-L648)
+
+### ListControls Integration
+The view now uses ListToolbar for consistent filtering across all chooser grids. Each toolbar receives:
+
+- A query string and setter.
+- A placeholder describing searchable fields.
+- Visible and total counts.
+- An isFiltered flag and optional clear action.
+
+This standardizes search UX, keeps result counts accurate, and ensures consistent styling between binder selection, unused sticker filtering, and shelf selection.
+
+```mermaid
+flowchart LR
+A["QrLabelsView state"] --> B["visibleBinders"]
+A --> C["poolView"]
+A --> D["visibleLocations"]
+B --> E["ListToolbar for binders"]
+C --> F["ListToolbar for unused pool"]
+D --> G["ListToolbar for locations"]
+E --> H["Consistent search UX"]
+F --> H
+G --> H
+```
+
+**Diagram sources**
+- [QrLabelsView.tsx:132-165](file://src/components/QrLabelsView.tsx#L132-L165)
+- [QrLabelsView.tsx:349-358](file://src/components/QrLabelsView.tsx#L349-L358)
+- [QrLabelsView.tsx:507-516](file://src/components/QrLabelsView.tsx#L507-L516)
+- [QrLabelsView.tsx:639-648](file://src/components/QrLabelsView.tsx#L639-L648)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
+
+**Section sources**
+- [QrLabelsView.tsx:132-165](file://src/components/QrLabelsView.tsx#L132-L165)
+- [QrLabelsView.tsx:349-358](file://src/components/QrLabelsView.tsx#L349-L358)
+- [QrLabelsView.tsx:507-516](file://src/components/QrLabelsView.tsx#L507-L516)
+- [QrLabelsView.tsx:639-648](file://src/components/QrLabelsView.tsx#L639-L648)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
 
 ### QrCodeImage
 This component generates QR images from string values. It uses a client-side QR library to produce data URLs and renders them as images. It supports configurable size and error correction level.
@@ -244,6 +312,7 @@ D --> E["Label Cards Avoid Page Breaks"]
 The QR Labels View depends on:
 - Types for data contracts: Binder, LocationItem, ReservedSticker.
 - API layer for sticker reservation and listing.
+- Shared list controls for consistent filtering UX.
 - QR rendering component for visual output.
 - CSS for print formatting.
 
@@ -251,6 +320,7 @@ The QR Labels View depends on:
 graph LR
 Types["types.ts"] --> View["QrLabelsView.tsx"]
 Api["api.ts"] --> View
+ListControls["ListControls.tsx"] --> View
 Svg["QrCodeSvg.tsx"] --> View
 Css["index.css"] --> View
 View --> Server["server.ts"]
@@ -260,7 +330,8 @@ View --> Server["server.ts"]
 - [types.ts:34-66](file://src/types.ts#L34-L66)
 - [types.ts:164-171](file://src/types.ts#L164-L171)
 - [api.ts:192-205](file://src/lib/api.ts#L192-L205)
-- [QrLabelsView.tsx:1-702](file://src/components/QrLabelsView.tsx#L1-L702)
+- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
+- [QrLabelsView.tsx:1-795](file://src/components/QrLabelsView.tsx#L1-L795)
 - [QrCodeSvg.tsx:1-57](file://src/components/QrCodeSvg.tsx#L1-L57)
 - [index.css:52-71](file://src/index.css#L52-L71)
 - [server.ts:1127-1195](file://server.ts#L1127-L1195)
@@ -269,7 +340,8 @@ View --> Server["server.ts"]
 - [types.ts:34-66](file://src/types.ts#L34-L66)
 - [types.ts:164-171](file://src/types.ts#L164-L171)
 - [api.ts:192-205](file://src/lib/api.ts#L192-L205)
-- [QrLabelsView.tsx:1-702](file://src/components/QrLabelsView.tsx#L1-L702)
+- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
+- [QrLabelsView.tsx:1-795](file://src/components/QrLabelsView.tsx#L1-L795)
 - [QrCodeSvg.tsx:1-57](file://src/components/QrCodeSvg.tsx#L1-L57)
 - [index.css:52-71](file://src/index.css#L52-L71)
 - [server.ts:1127-1195](file://server.ts#L1127-L1195)
@@ -279,6 +351,7 @@ View --> Server["server.ts"]
 - Batch reservation uses server-side transactions to ensure atomic creation of sequential codes.
 - Print queuing introduces a short delay to allow DOM updates before invoking the print dialog, reducing flicker.
 - Range validation occurs locally to avoid unnecessary network calls.
+- Filtering is computed in-memory using matchesSearch, keeping list interactions responsive without extra requests.
 
 [No sources needed since this section provides general guidance]
 
@@ -288,15 +361,19 @@ Common issues and resolutions:
 - Invalid range: ensure both start and end positions are whole numbers within the unused pool bounds.
 - Reservation errors: check network connectivity and backend availability; the component surfaces error messages from the API.
 - Print layout problems: verify that print styles are applied; controls should be hidden and label cards should not break across pages.
+- Filters not updating results: confirm that the ListToolbar query is wired to the correct state setter and that the corresponding visible list memoization includes the query.
 
 **Section sources**
 - [QrLabelsView.tsx:150-186](file://src/components/QrLabelsView.tsx#L150-L186)
 - [QrLabelsView.tsx:188-227](file://src/components/QrLabelsView.tsx#L188-L227)
 - [QrLabelsView.tsx:429-451](file://src/components/QrLabelsView.tsx#L429-L451)
 - [QrLabelsView.tsx:514-528](file://src/components/QrLabelsView.tsx#L514-L528)
+- [QrLabelsView.tsx:349-358](file://src/components/QrLabelsView.tsx#L349-L358)
+- [QrLabelsView.tsx:507-516](file://src/components/QrLabelsView.tsx#L507-L516)
+- [QrLabelsView.tsx:639-648](file://src/components/QrLabelsView.tsx#L639-L648)
 - [index.css:52-71](file://src/index.css#L52-L71)
 
 ## Conclusion
-The QR Labels View delivers a streamlined process for generating and printing QR labels and shelf-switch cards. It combines client-side QR rendering with backend-managed sequential sticker reservation, offering robust validation, clear user feedback, and print-friendly layouts. Users can efficiently select binders, customize label content through predefined QR payloads, and manage print queues with confidence.
+The QR Labels View delivers a streamlined process for generating and printing QR labels and shelf-switch cards. It combines client-side QR rendering with backend-managed sequential sticker reservation, offering robust validation, clear user feedback, and print-friendly layouts. Users can efficiently select binders, customize label content through predefined QR payloads, manage print queues, and filter lists consistently using shared ListControls. The unified filtering experience improves discoverability across binders, unused sticker pools, and shelf locations while preserving performance and accessibility.
 
 [No sources needed since this section summarizes without analyzing specific files]

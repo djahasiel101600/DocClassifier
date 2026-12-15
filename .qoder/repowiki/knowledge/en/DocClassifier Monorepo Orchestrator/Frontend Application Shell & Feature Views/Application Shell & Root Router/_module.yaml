@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: frontend_app/app_shell
-title: Application Shell & Root Entry
+title: Application Shell & Root Router
 scope:
     - src/App.tsx
     - src/main.tsx

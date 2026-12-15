@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: ""
-title: DocClassifier Monorepo
+title: DocClassifier Monorepo Orchestrator
 scope:
     - README.md
     - .gitignore

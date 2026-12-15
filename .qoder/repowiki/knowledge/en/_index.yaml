@@ -3,11 +3,11 @@ schema_version: 1
 locale: en-US
 branch: main
 nodes_managed: true
-exported_at: "2026-12-07T08:03:20Z"
+exported_at: "2026-12-15T08:38:50Z"
 modules:
     "":
-        dir_name: DocClassifier Monorepo
-        title: DocClassifier Monorepo
+        dir_name: DocClassifier Monorepo Orchestrator
+        title: DocClassifier Monorepo Orchestrator
         scope:
             - README.md
             - .gitignore
@@ -31,8 +31,8 @@ modules:
         depends_on: []
         related_to: []
     backend_api:
-        dir_name: Express API Server & SQLite Schema Migrations
-        title: Express API Server & SQLite Schema Migrations
+        dir_name: OCR & Binder Registry Express Server
+        title: OCR & Binder Registry Express Server
         scope:
             - server.ts
             - migrate.ts
@@ -54,8 +54,8 @@ modules:
         related_to:
             - path: tools_eval
     frontend_app:
-        dir_name: DocClassifier Frontend Application
-        title: DocClassifier Frontend Application
+        dir_name: Frontend Application Shell & Feature Views
+        title: Frontend Application Shell & Feature Views
         scope:
             - src/
         source_files: []
@@ -65,8 +65,8 @@ modules:
         related_to:
             - path: backend_api
     frontend_app/app_shell:
-        dir_name: Application Shell & Root Entry
-        title: Application Shell & Root Entry
+        dir_name: Application Shell & Root Router
+        title: Application Shell & Root Router
         scope:
             - src/App.tsx
             - src/main.tsx

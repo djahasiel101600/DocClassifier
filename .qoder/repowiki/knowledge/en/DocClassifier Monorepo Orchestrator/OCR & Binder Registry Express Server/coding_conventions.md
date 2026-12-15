@@ -4,3 +4,4 @@
 - Engine-facing requests use `AbortSignal.timeout(ENGINE_REQUEST_TIMEOUT_MS)` and map timeouts to HTTP 504 while other failures return 502 with a JSON `{ error }` body.
 - Input validation functions throw descriptive `Error` messages that route handlers catch and convert into 400 JSON responses.
 - JSON columns (`metadata_json`, `fields_json`, `detection_keywords_json`, etc.) are persisted via `JSON.stringify` and read back through dedicated `parseJsonObject` / `parseJsonArray` helpers that silently fall back to empty defaults.
+- List endpoints build `whereClauses` arrays and parameter lists incrementally, then join them into a single SQL string with `WHERE ... AND ...` and pass params positionally to `db.prepare(...).all(...params)`.

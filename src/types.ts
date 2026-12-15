@@ -7,7 +7,8 @@ export type CirculationAction =
   | 'returned'
   | 'relocated'
   | 'audited'
-  | 'marked_missing';
+  | 'marked_missing'
+  | 'categorized';
 
 export interface LocationItem {
   id: number;

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  CheckCircle2,
   Download,
   Filter,
   LayoutGrid,
@@ -8,15 +9,43 @@ import {
   Printer,
   ScanLine,
   Search,
+  Tag,
+  UserPlus,
   X,
 } from 'lucide-react';
-import { Binder, CategoryItem, LocationItem } from '../types';
+import { Binder, BinderStatus, CategoryItem, LocationItem } from '../types';
 import { api } from '../lib/api';
 import { downloadCsv, formatShortDateTime } from '../lib/imageUtils';
 import { BINDER_SORT_LIST } from '../lib/listSort';
+import {
+  countActiveBinderColumnFilters,
+  createEmptyBinderColumnFilters,
+  hasActiveColumnFilter,
+  type BinderColumnFilters,
+} from '../lib/binderFilters';
 import { CoverThumbnail } from './CoverThumbnail';
-import { SortSelect, SortableTh } from './ListControls';
+import {
+  ColumnFilterRow,
+  DateRangeFilter,
+  FilterSummaryBar,
+  LocationColumnFilter,
+  MultiSelectFilter,
+  PrefixExactColumnFilter,
+  SortSelect,
+  SortableTh,
+  TextColumnFilter,
+  type LocationPair,
+} from './ListControls';
 import { StatusIndicator } from './StatusIndicator';
+
+const STATUS_OPTIONS = [
+  { value: 'available', label: 'Available on Shelf' },
+  { value: 'borrowed', label: 'Pulled Out / Borrowed' },
+  { value: 'relocated', label: 'Relocated' },
+  { value: 'missing', label: 'Missing' },
+] as const;
+
+type BulkDialogType = 'relocate' | 'status' | 'category' | 'loan' | 'export' | null;
 
 interface BinderRegistryViewProps {
   binders: Binder[];
@@ -32,6 +61,8 @@ interface BinderRegistryViewProps {
   onCategoryFilterChange: (val: number | '') => void;
   cabinetFilter: string;
   onCabinetFilterChange: (val: string) => void;
+  columnFilters: BinderColumnFilters;
+  onColumnFiltersChange: (next: BinderColumnFilters) => void;
   sortBy: string;
   sortDir: 'asc' | 'desc';
   onSortChange: (col: string) => void;
@@ -55,6 +86,8 @@ export function BinderRegistryView({
   onCategoryFilterChange,
   cabinetFilter,
   onCabinetFilterChange,
+  columnFilters,
+  onColumnFiltersChange,
   sortBy,
   sortDir,
   onSortChange,
@@ -66,10 +99,31 @@ export function BinderRegistryView({
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [showFilters, setShowFilters] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const [bulkRelocateOpen, setBulkRelocateOpen] = useState(false);
-  const [bulkTargetLocId, setBulkTargetLocId] = useState<number | ''>('');
+  const [bulkDialog, setBulkDialog] = useState<BulkDialogType>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState('');
+  const [bulkNotes, setBulkNotes] = useState('');
+  // Relocate
+  const [bulkTargetLocId, setBulkTargetLocId] = useState<number | ''>('');
+  // Status change
+  const [bulkStatus, setBulkStatus] = useState<BinderStatus>('available');
+  const [bulkActorName, setBulkActorName] = useState('');
+  const [bulkDepartment, setBulkDepartment] = useState('');
+  const [bulkDueDate, setBulkDueDate] = useState('');
+  // Category reassignment ('none' clears the category)
+  const [bulkCategoryTarget, setBulkCategoryTarget] = useState('');
+  // Loan creation
+  const [bulkBorrower, setBulkBorrower] = useState('');
+  const [bulkLoanDept, setBulkLoanDept] = useState('');
+  const [bulkLoanDueDate, setBulkLoanDueDate] = useState('');
+  // Success toast
+  const [toast, setToast] = useState<{ message: string } | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   const cabinets = useMemo(() => {
     const set = new Set<string>();
@@ -101,11 +155,70 @@ export function BinderRegistryView({
     [binders, selectedIds]
   );
 
-  const activeFilterCount =
+  const legacyFilterCount =
     (statusFilter ? 1 : 0) + (categoryFilter !== '' ? 1 : 0) + (cabinetFilter ? 1 : 0);
+  const columnFilterCount = countActiveBinderColumnFilters(columnFilters);
+  const activeFilterCount = legacyFilterCount + columnFilterCount;
+  const summaryFilterCount = activeFilterCount + (search.trim() !== '' ? 1 : 0);
 
-  const handleExportCsv = () => {
-    const rowsToExport = selectedBinders.length > 0 ? selectedBinders : binders;
+  const updateColumnFilters = (patch: Partial<BinderColumnFilters>) => {
+    onColumnFiltersChange({ ...columnFilters, ...patch });
+  };
+
+  const clearAllFilters = () => {
+    onSearchChange('');
+    onStatusFilterChange('');
+    onCategoryFilterChange('');
+    onCabinetFilterChange('');
+    onColumnFiltersChange(createEmptyBinderColumnFilters());
+  };
+
+  const statusFacetCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    binders.forEach((b) => {
+      counts[b.status] = (counts[b.status] ?? 0) + 1;
+    });
+    return counts;
+  }, [binders]);
+
+  const categoryFacetCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    binders.forEach((b) => {
+      if (b.categoryId !== null) {
+        counts[b.categoryId] = (counts[b.categoryId] ?? 0) + 1;
+      }
+    });
+    return counts;
+  }, [binders]);
+
+  const locationPairs = useMemo<LocationPair[]>(() => {
+    const seen = new Map<string, LocationPair>();
+    locations.forEach((l) => seen.set(`${l.cabinet}||${l.shelf}`, { cabinet: l.cabinet, shelf: l.shelf }));
+    binders.forEach((b) => {
+      if (b.cabinet && b.shelf) {
+        seen.set(`${b.cabinet}||${b.shelf}`, { cabinet: b.cabinet, shelf: b.shelf });
+      }
+    });
+    return Array.from(seen.values());
+  }, [locations, binders]);
+
+  const cabinetFacetCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    binders.forEach((b) => {
+      if (b.cabinet) counts[b.cabinet] = (counts[b.cabinet] ?? 0) + 1;
+    });
+    return counts;
+  }, [binders]);
+
+  const shelfFacetCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    binders.forEach((b) => {
+      if (b.shelf) counts[b.shelf] = (counts[b.shelf] ?? 0) + 1;
+    });
+    return counts;
+  }, [binders]);
+
+  const exportBindersCsv = (rowsToExport: Binder[]) => {
     downloadCsv(
       `docclassifier-binders-${new Date().toISOString().slice(0, 10)}.csv`,
       [
@@ -141,21 +254,136 @@ export function BinderRegistryView({
     );
   };
 
-  const handleBulkRelocate = async () => {
-    if (bulkTargetLocId === '' || selectedIds.size === 0) return;
+  const handleExportCsv = () => {
+    exportBindersCsv(selectedBinders.length > 0 ? selectedBinders : binders);
+  };
+
+  const openBulkDialog = (type: Exclude<BulkDialogType, null>) => {
+    setBulkError('');
+    setBulkNotes('');
+    setBulkTargetLocId('');
+    setBulkStatus('available');
+    setBulkActorName('');
+    setBulkDepartment('');
+    setBulkDueDate('');
+    setBulkCategoryTarget('');
+    setBulkBorrower('');
+    setBulkLoanDept('');
+    setBulkLoanDueDate('');
+    setBulkDialog(type);
+  };
+
+  const closeBulkDialog = () => {
+    if (bulkBusy) return;
+    setBulkDialog(null);
+    setBulkError('');
+  };
+
+  const finishBulkAction = (updatedCount: number, verb: string) => {
+    setBulkDialog(null);
+    setSelectedIds(new Set());
+    onRefresh();
+    setToast({
+      message: `${verb} ${updatedCount} binder${updatedCount === 1 ? '' : 's'}`,
+    });
+  };
+
+  const runBulkAction = async (verb: string, action: () => Promise<{ updatedCount: number }>) => {
+    if (selectedIds.size === 0) return;
     setBulkBusy(true);
     setBulkError('');
     try {
-      await api.bulkRelocate(Array.from(selectedIds), Number(bulkTargetLocId));
-      setBulkRelocateOpen(false);
-      setSelectedIds(new Set());
-      onRefresh();
+      const result = await action();
+      finishBulkAction(result.updatedCount, verb);
     } catch (err: unknown) {
-      setBulkError(err instanceof Error ? err.message : 'Bulk relocate failed.');
+      setBulkError(err instanceof Error ? err.message : 'Bulk operation failed.');
     } finally {
       setBulkBusy(false);
     }
   };
+
+  const handleBulkRelocate = () => {
+    if (bulkTargetLocId === '') return;
+    void runBulkAction('Relocated', () =>
+      api.bulkRelocate(Array.from(selectedIds), Number(bulkTargetLocId), 'Records Desk', bulkNotes.trim()),
+    );
+  };
+
+  const handleBulkStatus = () => {
+    if (bulkStatus === 'borrowed' && !bulkActorName.trim()) {
+      setBulkError('Borrower or handler name is required when marking binders as borrowed.');
+      return;
+    }
+    if (bulkStatus === 'relocated' && bulkTargetLocId === '') {
+      setBulkError('Choose a destination shelf for the relocation.');
+      return;
+    }
+    void runBulkAction('Updated the status of', () =>
+      api.bulkStatus(Array.from(selectedIds), {
+        status: bulkStatus,
+        actorName: bulkActorName.trim() || undefined,
+        department: bulkDepartment.trim() || undefined,
+        dueDate: bulkDueDate || undefined,
+        notes: bulkNotes.trim() || undefined,
+        targetLocationId:
+          bulkStatus === 'relocated' && bulkTargetLocId !== '' ? Number(bulkTargetLocId) : undefined,
+      }),
+    );
+  };
+
+  const handleBulkCategory = () => {
+    if (bulkCategoryTarget === '') {
+      setBulkError('Choose a target category.');
+      return;
+    }
+    const categoryId = bulkCategoryTarget === 'none' ? null : Number(bulkCategoryTarget);
+    void runBulkAction('Reassigned the category of', () =>
+      api.bulkCategory(Array.from(selectedIds), {
+        categoryId,
+        actorName: bulkActorName.trim() || undefined,
+        notes: bulkNotes.trim() || undefined,
+      }),
+    );
+  };
+
+  const handleBulkLoan = () => {
+    if (!bulkBorrower.trim()) {
+      setBulkError('Borrower name is required.');
+      return;
+    }
+    void runBulkAction('Checked out', () =>
+      api.bulkLoan(Array.from(selectedIds), {
+        borrower: bulkBorrower.trim(),
+        department: bulkLoanDept.trim() || undefined,
+        dueDate: bulkLoanDueDate || undefined,
+        notes: bulkNotes.trim() || undefined,
+      }),
+    );
+  };
+
+  const handleBulkExport = () => {
+    if (selectedBinders.length === 0) return;
+    exportBindersCsv(selectedBinders);
+    setBulkDialog(null);
+    setToast({
+      message: `Exported ${selectedBinders.length} binder${selectedBinders.length === 1 ? '' : 's'} to CSV`,
+    });
+  };
+
+  const targetStatusLabel =
+    STATUS_OPTIONS.find((option) => option.value === bulkStatus)?.label ?? bulkStatus;
+  const relocateTargetLabel =
+    bulkTargetLocId === ''
+      ? 'Choose a shelf'
+      : locations.find((loc) => loc.id === Number(bulkTargetLocId))?.shelf ?? 'Target shelf';
+  const categoryTargetLabel =
+    bulkCategoryTarget === 'none'
+      ? 'Uncategorized'
+      : (() => {
+          const match = categories.find((c) => c.id === Number(bulkCategoryTarget));
+          return match ? `${match.codePrefix} — ${match.name}` : '';
+        })();
+  const hiddenSelectedCount = Math.max(0, selectedIds.size - selectedBinders.length);
 
   return (
     <div className="space-y-4">
@@ -300,7 +528,7 @@ export function BinderRegistryView({
             </select>
           </div>
 
-          {activeFilterCount > 0 && (
+          {legacyFilterCount > 0 && (
             <button
               type="button"
               onClick={() => {
@@ -321,20 +549,50 @@ export function BinderRegistryView({
         <div className="px-4 py-2.5 bg-slate-900 text-white rounded-md flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs font-medium tabular-nums">
             {selectedBinders.length} binder{selectedBinders.length > 1 ? 's' : ''} selected
-            {selectedIds.size > selectedBinders.length && (
-              <span className="text-slate-400">
-                {' '}({selectedIds.size - selectedBinders.length} hidden by filters)
-              </span>
+            {hiddenSelectedCount > 0 && (
+              <span className="text-slate-400"> ({hiddenSelectedCount} hidden by filters)</span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setBulkRelocateOpen((v) => !v)}
+              onClick={() => openBulkDialog('relocate')}
               className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
             >
               <MapPin className="w-3.5 h-3.5" />
-              Relocate Selected
+              Relocate
+            </button>
+            <button
+              type="button"
+              onClick={() => openBulkDialog('status')}
+              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Change Status
+            </button>
+            <button
+              type="button"
+              onClick={() => openBulkDialog('category')}
+              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
+            >
+              <Tag className="w-3.5 h-3.5" />
+              Reassign Category
+            </button>
+            <button
+              type="button"
+              onClick={() => openBulkDialog('loan')}
+              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Create Loan
+            </button>
+            <button
+              type="button"
+              onClick={() => openBulkDialog('export')}
+              className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded bg-white text-slate-900 hover:bg-slate-100"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export Selected
             </button>
             <button
               type="button"
@@ -355,16 +613,26 @@ export function BinderRegistryView({
         </div>
       )}
 
-      {bulkRelocateOpen && selectedBinders.length > 0 && (
-        <div className="p-3 bg-white border border-slate-200 rounded-md flex flex-wrap items-end gap-3">
-          <div className="flex-1 min-w-[220px]">
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">
-              Target Cabinet & Shelf for {selectedBinders.length} binders
-            </label>
+      {/* Bulk confirmation dialogs */}
+      {bulkDialog === 'relocate' && (
+        <BulkDialogShell
+          title="Relocate selected binders"
+          description="Move every selected binder to one cabinet and shelf. Each move is logged to circulation history."
+          affectedCount={selectedIds.size}
+          hiddenCount={hiddenSelectedCount}
+          onClose={closeBulkDialog}
+          onConfirm={handleBulkRelocate}
+          confirmLabel="Apply Relocation"
+          confirmDisabled={bulkTargetLocId === ''}
+          busy={bulkBusy}
+          error={bulkError}
+        >
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-medium text-slate-600">Target cabinet & shelf</span>
             <select
               value={bulkTargetLocId}
               onChange={(e) => setBulkTargetLocId(e.target.value ? Number(e.target.value) : '')}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
             >
               <option value="">Choose destination shelf...</option>
               {locations.map((loc) => (
@@ -373,16 +641,339 @@ export function BinderRegistryView({
                 </option>
               ))}
             </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-medium text-slate-600">Notes (optional)</span>
+            <input
+              type="text"
+              value={bulkNotes}
+              onChange={(e) => setBulkNotes(e.target.value)}
+              placeholder="Reason for relocation"
+              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+            />
+          </label>
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-slate-500">Preview</div>
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+              {selectedBinders.map((b) => (
+                <li key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="min-w-0 truncate text-slate-700">
+                    <span className="mr-1.5 font-mono text-slate-500">{b.binderCode}</span>
+                    {b.title}
+                  </span>
+                  <span className="shrink-0 text-slate-500">
+                    {b.locationLabel || 'Unassigned'} → {relocateTargetLabel}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
+        </BulkDialogShell>
+      )}
+
+      {bulkDialog === 'status' && (
+        <BulkDialogShell
+          title="Change status of selected binders"
+          description="Set one status for every selected binder. Each change is logged to circulation history."
+          affectedCount={selectedIds.size}
+          hiddenCount={hiddenSelectedCount}
+          onClose={closeBulkDialog}
+          onConfirm={handleBulkStatus}
+          confirmLabel="Apply Status"
+          busy={bulkBusy}
+          error={bulkError}
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">New status</span>
+              <select
+                value={bulkStatus}
+                onChange={(e) => setBulkStatus(e.target.value as BinderStatus)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              >
+                {STATUS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {bulkStatus === 'borrowed' && (
+              <>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-slate-600">Borrower / handler name</span>
+                  <input
+                    type="text"
+                    value={bulkActorName}
+                    onChange={(e) => setBulkActorName(e.target.value)}
+                    placeholder="Required"
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-medium text-slate-600">Department</span>
+                  <input
+                    type="text"
+                    value={bulkDepartment}
+                    onChange={(e) => setBulkDepartment(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                  />
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className="mb-1 block text-[11px] font-medium text-slate-600">Due date</span>
+                  <input
+                    type="date"
+                    value={bulkDueDate}
+                    onChange={(e) => setBulkDueDate(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                  />
+                </label>
+              </>
+            )}
+            {bulkStatus === 'relocated' && (
+              <label className="block sm:col-span-2">
+                <span className="mb-1 block text-[11px] font-medium text-slate-600">Target cabinet & shelf</span>
+                <select
+                  value={bulkTargetLocId}
+                  onChange={(e) => setBulkTargetLocId(e.target.value ? Number(e.target.value) : '')}
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+                >
+                  <option value="">Choose destination shelf...</option>
+                  {locations.map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.zone} — {loc.cabinet} · {loc.shelf}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">Notes (optional)</span>
+              <input
+                type="text"
+                value={bulkNotes}
+                onChange={(e) => setBulkNotes(e.target.value)}
+                placeholder={`Bulk status change to ${bulkStatus}`}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              />
+            </label>
+          </div>
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-slate-500">Preview</div>
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+              {selectedBinders.map((b) => {
+                let change = `${b.status} → ${targetStatusLabel}`;
+                if (bulkStatus === 'borrowed') {
+                  change = `→ borrowed · ${bulkActorName.trim() || 'borrower'}${
+                    bulkDueDate ? ` · due ${bulkDueDate}` : ''
+                  }`;
+                } else if (bulkStatus === 'relocated') {
+                  change = `→ relocated · ${relocateTargetLabel}`;
+                } else if (bulkStatus === 'missing') {
+                  change = '→ missing (shelf cleared)';
+                } else {
+                  change = '→ available (loan fields cleared)';
+                }
+                return (
+                  <li key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                    <span className="min-w-0 truncate text-slate-700">
+                      <span className="mr-1.5 font-mono text-slate-500">{b.binderCode}</span>
+                      {b.title}
+                    </span>
+                    <span className="shrink-0 text-slate-500">{change}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </BulkDialogShell>
+      )}
+
+      {bulkDialog === 'category' && (
+        <BulkDialogShell
+          title="Reassign category"
+          description="Move every selected binder to one category. Each reassignment is logged to circulation history."
+          affectedCount={selectedIds.size}
+          hiddenCount={hiddenSelectedCount}
+          onClose={closeBulkDialog}
+          onConfirm={handleBulkCategory}
+          confirmLabel="Reassign Category"
+          confirmDisabled={bulkCategoryTarget === ''}
+          busy={bulkBusy}
+          error={bulkError}
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">Target category</span>
+              <select
+                value={bulkCategoryTarget}
+                onChange={(e) => setBulkCategoryTarget(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              >
+                <option value="">Choose category...</option>
+                <option value="none">Uncategorized</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.codePrefix} — {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">Changed by (optional)</span>
+              <input
+                type="text"
+                value={bulkActorName}
+                onChange={(e) => setBulkActorName(e.target.value)}
+                placeholder="Records Desk"
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">Notes (optional)</span>
+              <input
+                type="text"
+                value={bulkNotes}
+                onChange={(e) => setBulkNotes(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              />
+            </label>
+          </div>
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-slate-500">Preview</div>
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+              {selectedBinders.map((b) => (
+                <li key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="min-w-0 truncate text-slate-700">
+                    <span className="mr-1.5 font-mono text-slate-500">{b.binderCode}</span>
+                    {b.title}
+                  </span>
+                  <span className="shrink-0 text-slate-500">
+                    {b.categoryPrefix || 'Uncategorized'} → {categoryTargetLabel || '…'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </BulkDialogShell>
+      )}
+
+      {bulkDialog === 'loan' && (
+        <BulkDialogShell
+          title="Create loan for selected binders"
+          description="Check out every selected binder to one borrower. Each loan is logged to circulation history."
+          affectedCount={selectedIds.size}
+          hiddenCount={hiddenSelectedCount}
+          onClose={closeBulkDialog}
+          onConfirm={handleBulkLoan}
+          confirmLabel="Create Loan"
+          confirmDisabled={!bulkBorrower.trim()}
+          busy={bulkBusy}
+          error={bulkError}
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">Borrower</span>
+              <input
+                type="text"
+                value={bulkBorrower}
+                onChange={(e) => setBulkBorrower(e.target.value)}
+                placeholder="Required"
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">Department</span>
+              <input
+                type="text"
+                value={bulkLoanDept}
+                onChange={(e) => setBulkLoanDept(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">Due date</span>
+              <input
+                type="date"
+                value={bulkLoanDueDate}
+                onChange={(e) => setBulkLoanDueDate(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-medium text-slate-600">Notes (optional)</span>
+              <input
+                type="text"
+                value={bulkNotes}
+                onChange={(e) => setBulkNotes(e.target.value)}
+                placeholder="Bulk loan creation"
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              />
+            </label>
+          </div>
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-slate-500">Preview</div>
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+              {selectedBinders.map((b) => (
+                <li key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="min-w-0 truncate text-slate-700">
+                    <span className="mr-1.5 font-mono text-slate-500">{b.binderCode}</span>
+                    {b.title}
+                  </span>
+                  <span className="shrink-0 text-slate-500">
+                    → borrowed · {bulkBorrower.trim() || 'borrower'}
+                    {bulkLoanDueDate ? ` · due ${bulkLoanDueDate}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </BulkDialogShell>
+      )}
+
+      {bulkDialog === 'export' && (
+        <BulkDialogShell
+          title="Export selected binders"
+          description="Download a CSV containing only the selected binder rows."
+          affectedCount={selectedBinders.length}
+          onClose={closeBulkDialog}
+          onConfirm={handleBulkExport}
+          confirmLabel="Download CSV"
+          confirmDisabled={selectedBinders.length === 0}
+        >
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-slate-500">Selected rows</div>
+            <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded border border-slate-200 text-xs">
+              {selectedBinders.map((b) => (
+                <li key={b.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <span className="min-w-0 truncate text-slate-700">
+                    <span className="mr-1.5 font-mono text-slate-500">{b.binderCode}</span>
+                    {b.title}
+                  </span>
+                  <span className="shrink-0 text-slate-500">{b.status}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </BulkDialogShell>
+      )}
+
+      {/* Success toast */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md border border-emerald-200 bg-white px-4 py-2.5 text-xs font-medium text-emerald-800 shadow-lg"
+        >
+          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          <span>{toast.message}</span>
           <button
             type="button"
-            disabled={bulkBusy || bulkTargetLocId === ''}
-            onClick={handleBulkRelocate}
-            className="px-3.5 py-1.5 text-xs font-medium rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="ml-1 text-slate-400 hover:text-slate-700"
           >
-            {bulkBusy ? 'Moving...' : 'Apply Relocation'}
+            <X className="h-3.5 w-3.5" />
           </button>
-          {bulkError && <span className="text-xs text-red-600">{bulkError}</span>}
         </div>
       )}
 
@@ -398,6 +989,13 @@ export function BinderRegistryView({
             </span>
             <span className="text-[11px] text-slate-500">Click any row to inspect cover & circulation</span>
           </div>
+
+          <FilterSummaryBar
+            activeCount={summaryFilterCount}
+            shown={binders.length}
+            total={totalCount}
+            onClearAll={clearAllFilters}
+          />
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -418,6 +1016,7 @@ export function BinderRegistryView({
                     sortBy={sortBy}
                     sortDir={sortDir}
                     onSort={onSortChange}
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'title')}
                   />
                   <SortableTh
                     label="Binder ID"
@@ -426,8 +1025,17 @@ export function BinderRegistryView({
                     sortDir={sortDir}
                     onSort={onSortChange}
                     className="whitespace-nowrap"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'binderCode')}
                   />
-                  <th className="px-3 py-2.5 whitespace-nowrap">QR ID</th>
+                  <SortableTh
+                    label="QR ID"
+                    column="qrToken"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'qrToken')}
+                  />
                   <SortableTh
                     label="Status"
                     column="status"
@@ -435,6 +1043,7 @@ export function BinderRegistryView({
                     sortDir={sortDir}
                     onSort={onSortChange}
                     className="whitespace-nowrap"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'status')}
                   />
                   <SortableTh
                     label="Category"
@@ -443,6 +1052,7 @@ export function BinderRegistryView({
                     sortDir={sortDir}
                     onSort={onSortChange}
                     className="whitespace-nowrap"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'category')}
                   />
                   <SortableTh
                     label="Cabinet & Shelf"
@@ -451,6 +1061,7 @@ export function BinderRegistryView({
                     sortDir={sortDir}
                     onSort={onSortChange}
                     className="whitespace-nowrap"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'location')}
                   />
                   <SortableTh
                     label="Date Coverage"
@@ -459,6 +1070,34 @@ export function BinderRegistryView({
                     sortDir={sortDir}
                     onSort={onSortChange}
                     className="whitespace-nowrap"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'dateCoverage')}
+                  />
+                  <SortableTh
+                    label="Due Date"
+                    column="dueDate"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'dueDate')}
+                  />
+                  <SortableTh
+                    label="Borrower"
+                    column="borrower"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'borrower')}
+                  />
+                  <SortableTh
+                    label="Created"
+                    column="createdAt"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'createdAt')}
                   />
                   <SortableTh
                     label="Updated"
@@ -467,21 +1106,186 @@ export function BinderRegistryView({
                     sortDir={sortDir}
                     onSort={onSortChange}
                     className="whitespace-nowrap text-right"
+                    hasFilter={hasActiveColumnFilter(columnFilters, 'updatedAt')}
                   />
                 </tr>
+                <ColumnFilterRow
+                  leading={<span aria-hidden="true" />}
+                  cells={[
+                    {
+                      key: 'title',
+                      children: (
+                        <TextColumnFilter
+                          ariaLabel="Filter by binder title"
+                          value={columnFilters.title}
+                          onChange={(value) => updateColumnFilters({ title: value })}
+                          placeholder="Contains..."
+                        />
+                      ),
+                    },
+                    {
+                      key: 'binderCode',
+                      children: (
+                        <PrefixExactColumnFilter
+                          ariaLabel="Filter by binder code"
+                          value={columnFilters.binderCode}
+                          onChange={(value) => updateColumnFilters({ binderCode: value })}
+                          mode={columnFilters.binderCodeMode}
+                          onModeChange={(mode) => updateColumnFilters({ binderCodeMode: mode })}
+                          placeholder="Starts with..."
+                        />
+                      ),
+                    },
+                    {
+                      key: 'qrToken',
+                      children: (
+                        <PrefixExactColumnFilter
+                          ariaLabel="Filter by QR token"
+                          value={columnFilters.qrToken}
+                          onChange={(value) => updateColumnFilters({ qrToken: value })}
+                          mode={columnFilters.qrTokenMode}
+                          onModeChange={(mode) => updateColumnFilters({ qrTokenMode: mode })}
+                          placeholder="Starts with..."
+                        />
+                      ),
+                    },
+                    {
+                      key: 'status',
+                      children: (
+                        <MultiSelectFilter
+                          ariaLabel="Filter by status"
+                          options={STATUS_OPTIONS.map((option) => ({
+                            value: option.value,
+                            label: option.label,
+                            count: statusFacetCounts[option.value] ?? 0,
+                          }))}
+                          selected={columnFilters.statuses}
+                          onChange={(next) => updateColumnFilters({ statuses: next })}
+                          allLabel="All statuses"
+                          summaryLabel="statuses"
+                        />
+                      ),
+                    },
+                    {
+                      key: 'category',
+                      children: (
+                        <MultiSelectFilter
+                          ariaLabel="Filter by category"
+                          options={categories.map((c) => ({
+                            value: String(c.id),
+                            label: `${c.codePrefix} — ${c.name}`,
+                            count: categoryFacetCounts[c.id] ?? 0,
+                          }))}
+                          selected={columnFilters.categoryIds.map(String)}
+                          onChange={(next) =>
+                            updateColumnFilters({
+                              categoryIds: next
+                                .map(Number)
+                                .filter((n) => Number.isInteger(n) && n > 0),
+                            })
+                          }
+                          allLabel="All categories"
+                          summaryLabel="categories"
+                        />
+                      ),
+                    },
+                    {
+                      key: 'location',
+                      children: (
+                        <LocationColumnFilter
+                          locationPairs={locationPairs}
+                          cabinetCounts={cabinetFacetCounts}
+                          shelfCounts={shelfFacetCounts}
+                          selectedCabinets={columnFilters.cabinets}
+                          selectedShelves={columnFilters.shelves}
+                          onChange={(next) =>
+                            updateColumnFilters({
+                              cabinets: next.cabinets,
+                              shelves: next.shelves,
+                            })
+                          }
+                        />
+                      ),
+                    },
+                    {
+                      key: 'dateCoverage',
+                      children: (
+                        <TextColumnFilter
+                          ariaLabel="Filter by date coverage"
+                          value={columnFilters.dateCoverage}
+                          onChange={(value) => updateColumnFilters({ dateCoverage: value })}
+                          placeholder="Contains..."
+                        />
+                      ),
+                    },
+                    {
+                      key: 'dueDate',
+                      children: (
+                        <DateRangeFilter
+                          ariaLabel="Filter by due date"
+                          fromValue={columnFilters.dueDateAfter}
+                          toValue={columnFilters.dueDateBefore}
+                          onFromChange={(value) => updateColumnFilters({ dueDateAfter: value })}
+                          onToChange={(value) => updateColumnFilters({ dueDateBefore: value })}
+                          fromLabel="Due on or after"
+                          toLabel="Due on or before"
+                        />
+                      ),
+                    },
+                    {
+                      key: 'borrower',
+                      children: (
+                        <TextColumnFilter
+                          ariaLabel="Filter by borrower"
+                          value={columnFilters.borrower}
+                          onChange={(value) => updateColumnFilters({ borrower: value })}
+                          placeholder="Contains..."
+                        />
+                      ),
+                    },
+                    {
+                      key: 'createdAt',
+                      children: (
+                        <DateRangeFilter
+                          ariaLabel="Filter by created date"
+                          fromValue={columnFilters.createdAtAfter}
+                          toValue={columnFilters.createdAtBefore}
+                          onFromChange={(value) => updateColumnFilters({ createdAtAfter: value })}
+                          onToChange={(value) => updateColumnFilters({ createdAtBefore: value })}
+                          fromLabel="Created on or after"
+                          toLabel="Created on or before"
+                        />
+                      ),
+                    },
+                    {
+                      key: 'updatedAt',
+                      children: (
+                        <DateRangeFilter
+                          ariaLabel="Filter by updated date"
+                          fromValue={columnFilters.updatedAtAfter}
+                          toValue={columnFilters.updatedAtBefore}
+                          onFromChange={(value) => updateColumnFilters({ updatedAtAfter: value })}
+                          onToChange={(value) => updateColumnFilters({ updatedAtBefore: value })}
+                          fromLabel="Updated on or after"
+                          toLabel="Updated on or before"
+                        />
+                      ),
+                    },
+                  ]}
+                />
               </thead>
               <tbody className="divide-y divide-slate-100 text-[13px]">
                 {loading ? (
                   Array.from({ length: 6 }).map((_, idx) => (
                     <tr key={idx} className="h-[46px]">
-                      <td colSpan={9} className="px-4 py-2">
+                      <td colSpan={12} className="px-4 py-2">
                         <div className="h-5 bg-slate-100 rounded animate-pulse" />
                       </td>
                     </tr>
                   ))
                 ) : binders.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-6 py-12 text-center">
+                    <td colSpan={12} className="px-6 py-12 text-center">
                       <div className="text-sm font-medium text-slate-900">No physical binders found</div>
                       <p className="text-xs text-slate-500 mt-1">
                         Adjust your search filters or scan a new batch of binder cover pages.
@@ -558,6 +1362,24 @@ export function BinderRegistryView({
                       <td className="px-3 py-2 text-xs text-slate-600 whitespace-nowrap">
                         {b.dateCoverage || '—'}
                       </td>
+                      <td className="px-3 py-2 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
+                        {b.dueDate || '—'}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-slate-700 whitespace-nowrap">
+                        {b.currentBorrower ? (
+                          <span>
+                            {b.currentBorrower}
+                            {b.borrowerDept && (
+                              <span className="text-slate-400"> · {b.borrowerDept}</span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
+                        {formatShortDateTime(b.createdAt)}
+                      </td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
                         {formatShortDateTime(b.updatedAt)}
                       </td>
@@ -592,6 +1414,92 @@ export function BinderRegistryView({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+interface BulkDialogShellProps {
+  title: string;
+  description: ReactNode;
+  affectedCount: number;
+  hiddenCount?: number;
+  onClose: () => void;
+  onConfirm: () => void;
+  confirmLabel: string;
+  confirmDisabled?: boolean;
+  busy?: boolean;
+  error?: string;
+  children: ReactNode;
+}
+
+function BulkDialogShell({
+  title,
+  description,
+  affectedCount,
+  hiddenCount = 0,
+  onClose,
+  onConfirm,
+  confirmLabel,
+  confirmDisabled = false,
+  busy = false,
+  error = '',
+  children,
+}: BulkDialogShellProps) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div className="max-h-[85vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-lg bg-white p-5 shadow-xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
+            <p className="mt-1 text-xs text-slate-500">{description}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label="Close dialog"
+            className="text-slate-400 hover:text-slate-700 disabled:opacity-50"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="rounded border border-orange-200 bg-orange-50 px-3 py-2 text-xs text-orange-900 tabular-nums">
+          <strong className="font-semibold">{affectedCount}</strong> binder
+          {affectedCount === 1 ? '' : 's'} will be affected
+          {hiddenCount > 0 && (
+            <span className="text-orange-700"> ({hiddenCount} selected hidden by filters)</span>
+          )}
+        </div>
+        {children}
+        {error && (
+          <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {error}
+          </div>
+        )}
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="rounded border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={busy || confirmDisabled}
+            className="rounded bg-orange-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-orange-700 disabled:opacity-50"
+          >
+            {busy ? 'Working...' : confirmLabel}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

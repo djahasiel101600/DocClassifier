@@ -310,6 +310,7 @@ export function CirculationView({
                 <option value="relocated">Relocated</option>
                 <option value="audited">Audited</option>
                 <option value="marked_missing">Flagged Missing</option>
+                <option value="categorized">Category Changed</option>
               </select>
               <SortSelect
                 sortBy={logSort.by}

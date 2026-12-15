@@ -207,6 +207,42 @@ test('API contract smoke test with an empty database', async (t) => {
   assert.equal(binders.length, 1);
   assert.equal(binders[0].documentType, 'PROCUREMENT_AWARD');
 
+  // Dynamic facet filters are optional, parameterized AND gates. Each one is
+  // exercised against both a matching and non-matching value.
+  const binderCode = committed.binders[0].binderCode;
+  const binderQr = committed.binders[0].qrToken;
+  const fetchBinderRows = async (query) => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/binders?${query}`);
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  assert.equal((await fetchBinderRows('statusIn=available,missing')).length, 1);
+  assert.equal((await fetchBinderRows('statusIn=missing')).length, 0);
+  assert.equal((await fetchBinderRows('categoryIds=999')).length, 0);
+  assert.equal((await fetchBinderRows('cabinetIn=ZZZ')).length, 0);
+  assert.equal((await fetchBinderRows('shelfIn=ZZZ')).length, 0);
+  assert.equal((await fetchBinderRows('dueDateBefore=2030-01-01')).length, 0);
+  assert.equal((await fetchBinderRows('dueDateAfter=2000-01-01')).length, 0);
+  assert.equal((await fetchBinderRows('dateCoverageContains=Award')).length, 0);
+  assert.equal((await fetchBinderRows('borrowerContains=Award')).length, 0);
+  assert.equal((await fetchBinderRows('dueDateBefore=not-a-date')).length, 1);
+  assert.equal(
+    (await fetchBinderRows(`qrTokenPrefix=${encodeURIComponent(binderQr.slice(0, 4))}`)).length,
+    1,
+  );
+  assert.equal(
+    (await fetchBinderRows(`binderCodePrefix=${encodeURIComponent(binderCode.slice(0, 4))}`)).length,
+    1,
+  );
+  assert.equal(
+    (
+      await fetchBinderRows(
+        `statusIn=available&binderCodePrefix=${encodeURIComponent(binderCode.slice(0, 4))}`,
+      )
+    ).length,
+    1,
+  );
+
   // Optional sort/search params must stay additive: unknown keys fall back
   // instead of erroring, and multi-column sort keys accept both directions.
   const sortedBindersRes = await fetch(
@@ -302,6 +338,93 @@ test('API contract smoke test with an empty database', async (t) => {
   assert.equal(reportsRes.status, 200);
   const reports = await reportsRes.json();
   assert.equal(reports.totals.totalBinders, 1);
+
+  // Bulk operations run in a single transaction, log each change to
+  // circulation_logs, and return the affected count.
+  const bulkCategoryRes = await fetch(`http://127.0.0.1:${port}/api/categories`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Bulk Target', codePrefix: 'BULK', keywords: 'bulk' }),
+  });
+  assert.equal(bulkCategoryRes.status, 201);
+  const bulkCategory = await bulkCategoryRes.json();
+
+  const invalidBulkStatusRes = await fetch(`http://127.0.0.1:${port}/api/binders/bulk-status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ binderIds: [], status: 'missing' }),
+  });
+  assert.equal(invalidBulkStatusRes.status, 400);
+
+  const borrowedWithoutActorRes = await fetch(`http://127.0.0.1:${port}/api/binders/bulk-status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ binderIds: [binderId], status: 'borrowed' }),
+  });
+  assert.equal(borrowedWithoutActorRes.status, 400);
+
+  const bulkStatusRes = await fetch(`http://127.0.0.1:${port}/api/binders/bulk-status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ binderIds: [binderId], status: 'missing', notes: 'Contract test' }),
+  });
+  assert.equal(bulkStatusRes.status, 200);
+  assert.equal((await bulkStatusRes.json()).updatedCount, 1);
+  const missingBinder = await (await fetch(`http://127.0.0.1:${port}/api/binders/${binderId}`)).json();
+  assert.equal(missingBinder.binder.status, 'missing');
+
+  const bulkCategoryUpdateRes = await fetch(`http://127.0.0.1:${port}/api/binders/bulk-category`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ binderIds: [binderId], categoryId: bulkCategory.id }),
+  });
+  assert.equal(bulkCategoryUpdateRes.status, 200);
+  assert.equal((await bulkCategoryUpdateRes.json()).updatedCount, 1);
+  const categorizedBinder = await (await fetch(`http://127.0.0.1:${port}/api/binders/${binderId}`)).json();
+  assert.equal(categorizedBinder.binder.categoryId, bulkCategory.id);
+
+  const bulkCategoryNoopRes = await fetch(`http://127.0.0.1:${port}/api/binders/bulk-category`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ binderIds: [binderId], categoryId: bulkCategory.id }),
+  });
+  assert.equal(bulkCategoryNoopRes.status, 200);
+  assert.equal((await bulkCategoryNoopRes.json()).updatedCount, 0);
+
+  const bulkLoanRes = await fetch(`http://127.0.0.1:${port}/api/binders/bulk-loan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      binderIds: [binderId],
+      borrower: 'Jane Doe',
+      department: 'Finance',
+      dueDate: '2027-01-15',
+    }),
+  });
+  assert.equal(bulkLoanRes.status, 200);
+  assert.equal((await bulkLoanRes.json()).updatedCount, 1);
+  const loanedBinder = await (await fetch(`http://127.0.0.1:${port}/api/binders/${binderId}`)).json();
+  assert.equal(loanedBinder.binder.status, 'borrowed');
+  assert.equal(loanedBinder.binder.currentBorrower, 'Jane Doe');
+  assert.equal(loanedBinder.binder.borrowerDept, 'Finance');
+  assert.equal(loanedBinder.binder.dueDate, '2027-01-15');
+
+  // Bulk filters should now find the borrowed binder by due date and borrower.
+  assert.equal(
+    (await fetchBinderRows('dueDateAfter=2027-01-01&dueDateBefore=2027-12-31')).length,
+    1,
+  );
+  assert.equal((await fetchBinderRows('borrowerContains=jane')).length, 1);
+  assert.equal((await fetchBinderRows(`categoryIds=${bulkCategory.id}`)).length, 1);
+
+  const categorizedLogs = await (
+    await fetch(`http://127.0.0.1:${port}/api/circulation?action=categorized`)
+  ).json();
+  assert.ok(categorizedLogs.length >= 1);
+  const borrowedLogs = await (
+    await fetch(`http://127.0.0.1:${port}/api/circulation?action=borrowed`)
+  ).json();
+  assert.ok(borrowedLogs.some((log) => log.actorName === 'Jane Doe'));
 });
 
 test('the process endpoint proxies covers to the extraction engine', async (t) => {

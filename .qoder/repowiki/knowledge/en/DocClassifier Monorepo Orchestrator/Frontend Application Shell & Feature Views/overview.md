@@ -1,0 +1,1 @@
+React SPA that mounts the DOM, hosts a sidebar/top-bar shell, and dispatches between registry, scanning, circulation, audit, label-printing, and reporting views while sharing binder/location/category state.

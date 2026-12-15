@@ -1,6 +1,6 @@
 schema_version: 1
 module_path: backend_api
-title: Express API Server & SQLite Schema Migrations
+title: OCR & Binder Registry Express Server
 scope:
     - server.ts
     - migrate.ts

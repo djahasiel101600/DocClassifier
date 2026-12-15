@@ -3,7 +3,9 @@
 <cite>
 **Referenced Files in This Document**
 - [EngineView.tsx](file://src/components/EngineView.tsx)
+- [ListControls.tsx](file://src/components/ListControls.tsx)
 - [api.ts](file://src/lib/api.ts)
+- [listQuery.ts](file://src/lib/listQuery.ts)
 - [api.py](file://engine/api.py)
 - [train.py](file://engine/train.py)
 - [dataset.py](file://engine/dataset.py)
@@ -30,16 +32,19 @@ The Engine View is the operator-facing control panel for OCR engine configuratio
 - Controls to rebuild the re-spacing lexicon and refine the document-type classifier.
 - A token-gated interface for saving schemas, training, and rebuilding.
 - Schema editing for custom document types and metadata fields.
+- Consistent filtering and sorting controls for the document type list using shared `ListControls` components.
 
 It does not implement a long-running job queue or server-side progress stream. Training and lexicon operations are synchronous HTTP calls; the UI shows a loading state while waiting for completion and then displays results or errors.
 
 ## Project Structure
-The Engine View spans React components, client API helpers, an Express server endpoint for corpus statistics, and a Python extraction/training backend.
+The Engine View spans React components, client API helpers, an Express server endpoint for corpus statistics, and a Python extraction/training backend. The document type list now uses shared filtering and sorting utilities alongside reusable toolbar and sort controls.
 
 ```mermaid
 graph TB
 subgraph "Browser"
 EV["EngineView.tsx"]
+LC["ListControls.tsx"]
+LQ["listQuery.ts"]
 LA["api.ts"]
 end
 subgraph "Node Server"
@@ -52,6 +57,8 @@ DS["engine/dataset.py"]
 NM["engine/normalize.py"]
 PL["engine/pipeline.py"]
 end
+EV --> LC
+EV --> LQ
 EV --> LA
 LA --> ST
 LA --> AP
@@ -62,7 +69,10 @@ AP --> PL
 ```
 
 **Diagram sources**
-- [EngineView.tsx:329-540](file://src/components/EngineView.tsx#L329-L540)
+- [EngineView.tsx:355-717](file://src/components/EngineView.tsx#L355-L717)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
+- [ListControls.tsx:125-161](file://src/components/ListControls.tsx#L125-L161)
+- [listQuery.ts](file://src/lib/listQuery.ts)
 - [api.ts:96-159](file://src/lib/api.ts#L96-L159)
 - [server.ts:552-593](file://server.ts#L552-L593)
 - [api.py:93-113](file://engine/api.py#L93-L113)
@@ -72,7 +82,9 @@ AP --> PL
 - [pipeline.py:30-85](file://engine/pipeline.py#L30-L85)
 
 **Section sources**
-- [EngineView.tsx:329-540](file://src/components/EngineView.tsx#L329-L540)
+- [EngineView.tsx:355-717](file://src/components/EngineView.tsx#L355-L717)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
+- [ListControls.tsx:125-161](file://src/components/ListControls.tsx#L125-L161)
 - [api.ts:96-159](file://src/lib/api.ts#L96-L159)
 - [server.ts:552-593](file://server.ts#L552-L593)
 - [api.py:93-113](file://engine/api.py#L93-L113)
@@ -83,6 +95,7 @@ AP --> PL
 - **Lexicon rebuild**: Rebuilds the re-spacing vocabulary from confirmed corrections and returns added words.
 - **Classifier refinement**: Trains the SVM-based document-type classifier on transcripts plus corrections and returns validation metrics.
 - **Schema editor**: Create, edit, validate, and save document type schemas with field definitions.
+- **Document type list controls**: Search, sort by name, document type, or field count, toggle sort direction, and show filtered counts through shared `ListControls` and `listQuery` utilities.
 
 **Section sources**
 - [EngineView.tsx:393-413](file://src/components/EngineView.tsx#L393-L413)
@@ -90,10 +103,14 @@ AP --> PL
 - [EngineView.tsx:521-540](file://src/components/EngineView.tsx#L521-L540)
 - [EngineView.tsx:500-517](file://src/components/EngineView.tsx#L500-L517)
 - [EngineView.tsx:467-498](file://src/components/EngineView.tsx#L467-L498)
+- [EngineView.tsx:700-717](file://src/components/EngineView.tsx#L700-L717)
+- [EngineView.tsx:1119-1144](file://src/components/EngineView.tsx#L1119-L1144)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
+- [ListControls.tsx:125-161](file://src/components/ListControls.tsx#L125-L161)
 
 ## Architecture Overview
 The Engine View coordinates three layers:
-- Frontend React component manages local state, user actions, and error notices.
+- Frontend React component manages local state, user actions, error notices, and consistent list filtering/sorting.
 - Client API helper sends JSON requests with optional training tokens.
 - Backend provides health/config, corpus statistics, training, and lexicon endpoints.
 
@@ -101,6 +118,8 @@ The Engine View coordinates three layers:
 sequenceDiagram
 participant User as "Operator"
 participant View as "EngineView.tsx"
+participant List as "ListControls.tsx"
+participant Query as "listQuery.ts"
 participant Client as "api.ts"
 participant Server as "server.ts"
 participant Engine as "engine/api.py"
@@ -121,10 +140,19 @@ Client->>Server : GET /api/engine/corpus
 Server-->>Client : {documents, classes, corrections, correctionsPending}
 Client-->>View : EngineCorpusSummary
 View-->>User : Show metrics and updated corpus stats
+User->>List : Type filter or change sort
+List->>View : Update query or sort state
+View->>Query : matchesSearch and sortRows
+Query-->>View : Filtered and sorted schemas
+View-->>User : Updated document type list
 ```
 
 **Diagram sources**
 - [EngineView.tsx:500-517](file://src/components/EngineView.tsx#L500-L517)
+- [EngineView.tsx:700-717](file://src/components/EngineView.tsx#L700-L717)
+- [EngineView.tsx:1119-1144](file://src/components/EngineView.tsx#L1119-L1144)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
+- [ListControls.tsx:125-161](file://src/components/ListControls.tsx#L125-L161)
 - [api.ts:154-159](file://src/lib/api.ts#L154-L159)
 - [api.py:93-101](file://engine/api.py#L93-L101)
 - [train.py:22-75](file://engine/train.py#L22-L75)
@@ -378,6 +406,41 @@ The UI catches errors, sets an error message, and allows dismissal. Training and
 - [api.py:93-113](file://engine/api.py#L93-L113)
 - [train.py:22-40](file://engine/train.py#L22-L40)
 
+### Document Type Filtering and Sorting
+The document type list now uses consistent filtering and sorting interfaces built from shared `ListControls` components and the `listQuery` utilities. Users can search across display name, document type key, description, and detection keywords, then sort by name, document type, or field count. Sort direction toggles independently, and the visible count reflects applied filters.
+
+Key behaviors:
+- `filter` drives client-side matching through `matchesSearch`.
+- `schemaSort` tracks the active column and direction.
+- `SCHEMA_SORT_OPTIONS`, `SCHEMA_SORT_DEFAULTS`, and `SCHEMA_ACCESSORS` define available columns and accessors.
+- `visibleSchemas` applies filtering and sorting before rendering.
+- `SortSelect` provides the dropdown and direction toggle.
+- The toolbar shows the number of shown versus total schemas.
+
+```mermaid
+flowchart TD
+Input(["User types or selects sort option"]) --> UpdateState["Update filter or schemaSort"]
+UpdateState --> Compute["Compute visibleSchemas"]
+Compute --> Match["matchesSearch(filter, displayName, documentType, description, keywords)"]
+Match --> Sort["sortRows(filtered, sortBy, sortDir, SCHEMA_ACCESSORS)"]
+Sort --> Render["Render SortSelect, count, and list items"]
+```
+
+**Diagram sources**
+- [EngineView.tsx:59-75](file://src/components/EngineView.tsx#L59-L75)
+- [EngineView.tsx:366-370](file://src/components/EngineView.tsx#L366-L370)
+- [EngineView.tsx:700-717](file://src/components/EngineView.tsx#L700-L717)
+- [EngineView.tsx:1119-1144](file://src/components/EngineView.tsx#L1119-L1144)
+- [ListControls.tsx:125-161](file://src/components/ListControls.tsx#L125-L161)
+- [listQuery.ts](file://src/lib/listQuery.ts)
+
+**Section sources**
+- [EngineView.tsx:59-75](file://src/components/EngineView.tsx#L59-L75)
+- [EngineView.tsx:366-370](file://src/components/EngineView.tsx#L366-L370)
+- [EngineView.tsx:700-717](file://src/components/EngineView.tsx#L700-L717)
+- [EngineView.tsx:1119-1144](file://src/components/EngineView.tsx#L1119-L1144)
+- [ListControls.tsx:125-161](file://src/components/ListControls.tsx#L125-L161)
+
 ## Dependency Analysis
 The Engine View depends on:
 - Client API helpers for typed requests and headers.
@@ -386,10 +449,14 @@ The Engine View depends on:
 - Dataset module for corpus assembly and lexicon rebuilding.
 - Normalization module for lexicon loading and caching.
 - Pipeline module for engine orchestration and health reporting.
+- Shared `ListControls` components for consistent search, sort, and count presentation.
+- `listQuery` utilities for search matching and row sorting.
 
 ```mermaid
 graph LR
-EV["EngineView.tsx"] --> LA["api.ts"]
+EV["EngineView.tsx"] --> LC["ListControls.tsx"]
+EV --> LQ["listQuery.ts"]
+EV --> LA["api.ts"]
 LA --> ST["server.ts"]
 LA --> AP["engine/api.py"]
 AP --> TR["engine/train.py"]
@@ -399,7 +466,9 @@ AP --> PL["engine/pipeline.py"]
 ```
 
 **Diagram sources**
-- [EngineView.tsx:329-540](file://src/components/EngineView.tsx#L329-L540)
+- [EngineView.tsx:355-717](file://src/components/EngineView.tsx#L355-L717)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
+- [ListControls.tsx:125-161](file://src/components/ListControls.tsx#L125-L161)
 - [api.ts:96-159](file://src/lib/api.ts#L96-L159)
 - [server.ts:552-593](file://server.ts#L552-L593)
 - [api.py:93-113](file://engine/api.py#L93-L113)
@@ -409,7 +478,9 @@ AP --> PL["engine/pipeline.py"]
 - [pipeline.py:30-85](file://engine/pipeline.py#L30-L85)
 
 **Section sources**
-- [EngineView.tsx:329-540](file://src/components/EngineView.tsx#L329-L540)
+- [EngineView.tsx:355-717](file://src/components/EngineView.tsx#L355-L717)
+- [ListControls.tsx:17-68](file://src/components/ListControls.tsx#L17-L68)
+- [ListControls.tsx:125-161](file://src/components/ListControls.tsx#L125-L161)
 - [api.ts:96-159](file://src/lib/api.ts#L96-L159)
 - [server.ts:552-593](file://server.ts#L552-L593)
 - [api.py:93-113](file://engine/api.py#L93-L113)
@@ -419,6 +490,7 @@ AP --> PL["engine/pipeline.py"]
 - Corpus statistics are computed on demand from disk; keep the dataset small for fast queries.
 - Training is synchronous; large corpora can block the UI thread. Consider batching or offloading if datasets grow significantly.
 - Lexicon rebuild writes a JSON file and clears a cached loader; frequent rebuilds may cause repeated I/O.
+- Client-side filtering and sorting use memoized computations over the loaded schema list, avoiding unnecessary re-renders.
 - Avoid unnecessary re-renders by keeping token and draft state minimal and relying on memoized computations.
 
 [No sources needed since this section provides general guidance]
@@ -430,16 +502,18 @@ Common issues and resolutions:
 - **Insufficient classes**: Training requires at least two document-type folders with usable transcripts.
 - **Corpus unavailable**: If the server cannot read the dataset directory, the view shows an unavailable state.
 - **Lexicon write failure**: Permission or path issues prevent writing the lexicon; verify filesystem access.
+- **Document type list appears empty**: Confirm the filter input is cleared and that schemas have been loaded. The visible count reflects current filtering.
 
 **Section sources**
 - [EngineView.tsx:467-498](file://src/components/EngineView.tsx#L467-L498)
 - [EngineView.tsx:500-517](file://src/components/EngineView.tsx#L500-L517)
 - [EngineView.tsx:521-540](file://src/components/EngineView.tsx#L521-L540)
+- [EngineView.tsx:1119-1144](file://src/components/EngineView.tsx#L1119-L1144)
 - [api.py:93-113](file://engine/api.py#L93-L113)
 - [train.py:28-40](file://engine/train.py#L28-L40)
 - [server.ts:552-593](file://server.ts#L552-L593)
 
 ## Conclusion
-The Engine View provides a focused, token-gated interface for managing OCR engine configuration, monitoring the training corpus, rebuilding the lexicon, and refining the document-type classifier. It integrates cleanly with the backend training pipeline and normalization modules. While it lacks real-time job queues and streaming progress, it offers clear loading states, immediate feedback, and actionable error messages. For larger-scale operations, consider introducing asynchronous task queues and polling or WebSocket updates to improve responsiveness.
+The Engine View provides a focused, token-gated interface for managing OCR engine configuration, monitoring the training corpus, rebuilding the lexicon, refining the document-type classifier, and editing document schemas. Its document type list now uses consistent filtering and sorting controls built from shared `ListControls` components and `listQuery` utilities. The component integrates cleanly with the backend training pipeline and normalization modules. While it lacks real-time job queues and streaming progress, it offers clear loading states, immediate feedback, actionable error messages, and predictable list navigation. For larger-scale operations, consider introducing asynchronous task queues and polling or WebSocket updates to improve responsiveness.
 
 [No sources needed since this section summarizes without analyzing specific files]
