@@ -1,0 +1,4 @@
+- Feature views are selected by a string-typed `activeView` state and rendered through inline `{activeView === '...' && <Component .../>}` blocks rather than a router library.
+- Cross-component data updates flow upward via `onRefresh` / `refreshAll` callbacks passed from `App` into child views, keeping binders/locations/categories as single-source-of-truth state in the root.
+- Error handling wraps async API calls in try/catch and surfaces messages through a single `loadError` state rendered as a red banner at the top of the main workspace.
+- Global side effects (keyboard listeners, initial data load) are attached in `useEffect` hooks with cleanup functions removing event listeners or clearing timeouts.

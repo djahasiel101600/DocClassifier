@@ -1,0 +1,9 @@
+schema_version: 1
+module_path: ocr_engine
+title: DocClassifier OCR Engine
+scope:
+    - engine/
+source_files: []
+depends_on: []
+related_to:
+    - path: backend_api

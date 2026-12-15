@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, ScanLine, Search } from 'lucide-react';
 import { Binder, CategoryItem, LocationItem } from './types';
 import { api } from './lib/api';
 import { isBinderOverdue } from './lib/imageUtils';
+import { BINDER_SORT_COLUMNS, type BinderSortKey } from './lib/listSort';
 import { NavSection, Sidebar } from './components/Sidebar';
 import { QuickFindModal } from './components/QuickFindModal';
 import { BinderDetailDrawer } from './components/BinderDetailDrawer';
@@ -48,8 +49,9 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<number | ''>('');
   const [cabinetFilter, setCabinetFilter] = useState('');
-  const [sortBy, setSortBy] = useState('updatedAt');
+  const [sortBy, setSortBy] = useState<BinderSortKey>('updatedAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const listRequestSeqRef = useRef(0);
 
   // Modals & Drawers
   const [quickFindOpen, setQuickFindOpen] = useState(false);
@@ -73,6 +75,7 @@ export default function App() {
   }, []);
 
   const loadFilteredBinders = useCallback(async () => {
+    const seq = ++listRequestSeqRef.current;
     setLoadingBinders(true);
     try {
       const rows = await api.getBinders({
@@ -83,12 +86,15 @@ export default function App() {
         sortBy,
         sortDir,
       });
+      // Discard stale responses so a slow earlier query cannot overwrite a newer one.
+      if (seq !== listRequestSeqRef.current) return;
       setFilteredBinders(rows);
       setLoadError('');
     } catch (err: unknown) {
+      if (seq !== listRequestSeqRef.current) return;
       setLoadError(err instanceof Error ? err.message : 'Failed to load binders.');
     } finally {
-      setLoadingBinders(false);
+      if (seq === listRequestSeqRef.current) setLoadingBinders(false);
     }
   }, [search, statusFilter, categoryFilter, cabinetFilter, sortBy, sortDir]);
 
@@ -135,9 +141,10 @@ export default function App() {
   const handleSortChange = (col: string) => {
     if (sortBy === col) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortBy(col);
-      setSortDir(col === 'title' ? 'asc' : 'desc');
+    } else if (Object.prototype.hasOwnProperty.call(BINDER_SORT_COLUMNS, col)) {
+      const key = col as BinderSortKey;
+      setSortBy(key);
+      setSortDir(BINDER_SORT_COLUMNS[key].defaultDir);
     }
   };
 
@@ -218,6 +225,7 @@ export default function App() {
             {activeView === 'binders' && (
               <BinderRegistryView
                 binders={filteredBinders}
+                totalCount={allBinders.length}
                 loading={loadingBinders}
                 locations={locations}
                 categories={categories}

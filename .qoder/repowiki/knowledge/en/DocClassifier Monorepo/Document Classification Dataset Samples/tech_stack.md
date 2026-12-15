@@ -1,0 +1,1 @@
+Plain JPEG images with plain-text transcriptions; no framework or schema beyond filename pairing conventions.

@@ -1,0 +1,1 @@
+Run without Paddle installed by setting `ENGINE_FAKE=1` (optionally `ENGINE_FAKE_ROWS=<json-path>`); tune OCR input size via `ENGINE_MAX_DIMENSION` (clamped to `[640, 1600]`); swap models or device via `ENGINE_DET_MODEL` / `ENGINE_REC_MODEL` / `ENGINE_DEVICE`; enable oneDNN CPU acceleration via `ENGINE_MKLDNN=1`; override the lexicon location via `ENGINE_LEXICON_PATH`.

@@ -1,0 +1,1 @@
+Node.js ESM with `express` for HTTP, `better-sqlite3` for synchronous SQLite access, and `crypto.timingSafeEqual` for token comparison; OCR engine is an external PP-OCRv5 service (configurable via `ENGINE_URL`).

@@ -1,0 +1,6 @@
+- Migrations are versioned files named `<NNN>-<slug>.ts` exporting a single `up(db)` function that receives a `better-sqlite3.Database` instance.
+- Migration application is wrapped in `db.transaction(...)` and guarded by a `SELECT 1 FROM schema_migrations WHERE id = ?` check before insertion.
+- Environment configuration is read via `process.env.*` with explicit defaults and bounds-checked helpers like `readBoundedInt` rather than ad-hoc parsing.
+- Engine-facing requests use `AbortSignal.timeout(ENGINE_REQUEST_TIMEOUT_MS)` and map timeouts to HTTP 504 while other failures return 502 with a JSON `{ error }` body.
+- Input validation functions throw descriptive `Error` messages that route handlers catch and convert into 400 JSON responses.
+- JSON columns (`metadata_json`, `fields_json`, `detection_keywords_json`, etc.) are persisted via `JSON.stringify` and read back through dedicated `parseJsonObject` / `parseJsonArray` helpers that silently fall back to empty defaults.

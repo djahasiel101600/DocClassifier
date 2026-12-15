@@ -10,6 +10,12 @@ import { up as ocrDocumentSchemasMigration } from './migrations/002-ocr-document
 import { up as engineRunsMigration } from './migrations/003-engine-runs.ts';
 import { up as fieldCorrectionsMigration } from './migrations/004-field-corrections.ts';
 import type { OcrMetadataField } from './src/types.ts';
+import {
+  BINDER_SORT_COLUMNS,
+  CIRCULATION_SORT_COLUMNS,
+  type BinderSortKey,
+  type CirculationSortKey,
+} from './src/lib/listSort.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -239,6 +245,11 @@ function parseJsonArray(value: unknown): OcrMetadataField[] {
   } catch {
     return [];
   }
+}
+
+// Escapes LIKE wildcards so user search terms match literally; pair with ESCAPE '!'.
+function escapeLike(value: string): string {
+  return value.replace(/[!%_]/g, '!$&');
 }
 
 const BINDER_SELECT_SQL = `
@@ -969,19 +980,19 @@ app.get('/api/binders', (req: Request, res: Response) => {
     const params: Array<string | number> = [];
 
     if (search) {
-      const like = `%${search}%`;
+      const like = `%${escapeLike(search)}%`;
       whereClauses.push(`(
-        b.title LIKE ? OR
-        b.binder_code LIKE ? OR
-        b.qr_token LIKE ? OR
-        COALESCE(b.unit_code, '') LIKE ? OR
-        COALESCE(b.series_code, '') LIKE ? OR
-        COALESCE(b.date_coverage, '') LIKE ? OR
-        COALESCE(b.metadata_json, '') LIKE ? OR
-        COALESCE(b.ocr_raw_text, '') LIKE ? OR
-        COALESCE(b.current_borrower, '') LIKE ? OR
-        COALESCE(l.cabinet, '') LIKE ? OR
-        COALESCE(l.shelf, '') LIKE ?
+        b.title LIKE ? ESCAPE '!' OR
+        b.binder_code LIKE ? ESCAPE '!' OR
+        b.qr_token LIKE ? ESCAPE '!' OR
+        COALESCE(b.unit_code, '') LIKE ? ESCAPE '!' OR
+        COALESCE(b.series_code, '') LIKE ? ESCAPE '!' OR
+        COALESCE(b.date_coverage, '') LIKE ? ESCAPE '!' OR
+        COALESCE(b.metadata_json, '') LIKE ? ESCAPE '!' OR
+        COALESCE(b.ocr_raw_text, '') LIKE ? ESCAPE '!' OR
+        COALESCE(b.current_borrower, '') LIKE ? ESCAPE '!' OR
+        COALESCE(l.cabinet, '') LIKE ? ESCAPE '!' OR
+        COALESCE(l.shelf, '') LIKE ? ESCAPE '!'
       )`);
       params.push(like, like, like, like, like, like, like, like, like, like, like);
     }
@@ -1010,21 +1021,23 @@ app.get('/api/binders', (req: Request, res: Response) => {
       whereClauses.push(`b.status = 'borrowed' AND b.due_date IS NOT NULL AND date(b.due_date) < date('now')`);
     }
 
-    const sortColumns: Record<string, string> = {
-      title: 'b.title',
-      binderCode: 'b.binder_code',
-      status: 'b.status',
-      updatedAt: 'b.updated_at',
-      createdAt: 'b.created_at',
-      location: 'l.cabinet, l.shelf',
-    };
-    const sortByKey = typeof req.query.sortBy === 'string' && sortColumns[req.query.sortBy] ? req.query.sortBy : 'updatedAt';
+    const sortKeyRaw = typeof req.query.sortBy === 'string' ? req.query.sortBy : '';
+    const sortByKey: BinderSortKey = Object.prototype.hasOwnProperty.call(
+      BINDER_SORT_COLUMNS,
+      sortKeyRaw,
+    )
+      ? (sortKeyRaw as BinderSortKey)
+      : 'updatedAt';
     const sortDir = req.query.sortDir === 'asc' ? 'ASC' : 'DESC';
-    const orderBy = sortColumns[sortByKey];
+    // Apply the direction to every column so multi-column keys (location)
+    // sort consistently, and stay whitelist-only.
+    const orderBy = BINDER_SORT_COLUMNS[sortByKey].sql
+      .map((column) => `${column} COLLATE NOCASE ${sortDir}`)
+      .join(', ');
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
     const rows = db
-      .prepare(`${BINDER_SELECT_SQL} ${whereSql} ORDER BY ${orderBy} ${sortDir}, b.id DESC`)
+      .prepare(`${BINDER_SELECT_SQL} ${whereSql} ORDER BY ${orderBy}, b.id DESC`)
       .all(...params) as Array<Record<string, unknown>>;
 
     res.json(rows.map(mapBinderRow));
@@ -2027,8 +2040,40 @@ app.delete('/api/categories/:id', (req: Request, res: Response) => {
 // Circulation global log
 app.get('/api/circulation', (req: Request, res: Response) => {
   const action = typeof req.query.action === 'string' ? req.query.action.trim() : '';
-  const whereSql = action ? `WHERE cl.action = ?` : '';
-  const params = action ? [action] : [];
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  const whereClauses: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (action) {
+    whereClauses.push(`cl.action = ?`);
+    params.push(action);
+  }
+
+  if (search) {
+    const like = `%${escapeLike(search)}%`;
+    whereClauses.push(`(
+      b.binder_code LIKE ? ESCAPE '!' OR
+      b.title LIKE ? ESCAPE '!' OR
+      COALESCE(cl.actor_name, '') LIKE ? ESCAPE '!' OR
+      COALESCE(cl.department, '') LIKE ? ESCAPE '!' OR
+      COALESCE(cl.notes, '') LIKE ? ESCAPE '!' OR
+      COALESCE(cl.action, '') LIKE ? ESCAPE '!'
+    )`);
+    params.push(like, like, like, like, like, like);
+  }
+
+  const sortKeyRaw = typeof req.query.sortBy === 'string' ? req.query.sortBy : '';
+  const sortByKey: CirculationSortKey = Object.prototype.hasOwnProperty.call(
+    CIRCULATION_SORT_COLUMNS,
+    sortKeyRaw,
+  )
+    ? (sortKeyRaw as CirculationSortKey)
+    : 'createdAt';
+  const sortDir = req.query.sortDir === 'asc' ? 'ASC' : 'DESC';
+  const orderBy = CIRCULATION_SORT_COLUMNS[sortByKey].sql
+    .map((column) => `${column} COLLATE NOCASE ${sortDir}`)
+    .join(', ');
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
   const rows = db
     .prepare(`
@@ -2041,7 +2086,7 @@ app.get('/api/circulation', (req: Request, res: Response) => {
       LEFT JOIN locations fl ON cl.from_location_id = fl.id
       LEFT JOIN locations tl ON cl.to_location_id = tl.id
       ${whereSql}
-      ORDER BY cl.created_at DESC, cl.id DESC
+      ORDER BY ${orderBy}, cl.id DESC
       LIMIT 250
     `)
     .all(...params) as Array<Record<string, unknown>>;

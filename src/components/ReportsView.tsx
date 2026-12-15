@@ -1,12 +1,58 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import { ReportsSummary } from '../types';
 import { api } from '../lib/api';
 import { formatShortDateTime } from '../lib/imageUtils';
+import { SortDir, SortState, flipSort, matchesSearch, sortRows } from '../lib/listQuery';
+import { ListToolbar, SortSelect } from './ListControls';
+
+const CATEGORY_SORT_OPTIONS = [
+  { key: 'count', label: 'Count' },
+  { key: 'name', label: 'Name' },
+  { key: 'codePrefix', label: 'Code Prefix' },
+];
+
+const CATEGORY_SORT_DEFAULTS: Record<string, SortDir> = {
+  count: 'desc',
+  name: 'asc',
+  codePrefix: 'asc',
+};
+
+const CABINET_SORT_OPTIONS = [
+  { key: 'binderCount', label: 'Binders' },
+  { key: 'capacity', label: 'Capacity' },
+  { key: 'cabinet', label: 'Cabinet' },
+];
+
+const CABINET_SORT_DEFAULTS: Record<string, SortDir> = {
+  binderCount: 'desc',
+  capacity: 'desc',
+  cabinet: 'asc',
+};
+
+const MOVEMENT_SORT_OPTIONS = [
+  { key: 'createdAt', label: 'Timestamp' },
+  { key: 'action', label: 'Action' },
+  { key: 'binderCode', label: 'Binder ID' },
+  { key: 'binderTitle', label: 'Binder' },
+  { key: 'actorName', label: 'Handler / Borrower' },
+];
+
+const MOVEMENT_SORT_DEFAULTS: Record<string, SortDir> = {
+  createdAt: 'desc',
+  action: 'asc',
+  binderCode: 'asc',
+  binderTitle: 'asc',
+  actorName: 'asc',
+};
 
 export function ReportsView() {
   const [report, setReport] = useState<ReportsSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [categorySort, setCategorySort] = useState<SortState>({ by: 'count', dir: 'desc' });
+  const [cabinetSort, setCabinetSort] = useState<SortState>({ by: 'binderCount', dir: 'desc' });
+  const [movementQuery, setMovementQuery] = useState('');
+  const [movementSort, setMovementSort] = useState<SortState>({ by: 'createdAt', dir: 'desc' });
 
   useEffect(() => {
     api
@@ -14,6 +60,50 @@ export function ReportsView() {
       .then((data) => setReport(data))
       .finally(() => setLoading(false));
   }, []);
+
+  const sortedCategories = useMemo(() => {
+    if (!report) return [];
+    return sortRows(report.byCategory, categorySort.by, categorySort.dir, {
+      count: (c) => c.count,
+      name: (c) => c.name,
+      codePrefix: (c) => c.codePrefix,
+    });
+  }, [report, categorySort]);
+
+  const sortedCabinets = useMemo(() => {
+    if (!report) return [];
+    return sortRows(report.byCabinet, cabinetSort.by, cabinetSort.dir, {
+      binderCount: (c) => c.binderCount,
+      capacity: (c) => c.capacity,
+      cabinet: (c) => c.cabinet,
+    });
+  }, [report, cabinetSort]);
+
+  const visibleMovements = useMemo(() => {
+    if (!report) return [];
+    const filtered = report.recentMovements.filter((m) =>
+      matchesSearch(movementQuery, m.binderCode, m.binderTitle, m.action, m.actorName)
+    );
+    return sortRows(filtered, movementSort.by, movementSort.dir, {
+      createdAt: (m) => m.createdAt,
+      action: (m) => m.action,
+      binderCode: (m) => m.binderCode,
+      binderTitle: (m) => m.binderTitle,
+      actorName: (m) => m.actorName,
+    });
+  }, [report, movementQuery, movementSort]);
+
+  const handleCategorySort = (key: string) => {
+    setCategorySort((prev) => flipSort(prev, key, CATEGORY_SORT_DEFAULTS[key] ?? 'asc'));
+  };
+
+  const handleCabinetSort = (key: string) => {
+    setCabinetSort((prev) => flipSort(prev, key, CABINET_SORT_DEFAULTS[key] ?? 'asc'));
+  };
+
+  const handleMovementSort = (key: string) => {
+    setMovementSort((prev) => flipSort(prev, key, MOVEMENT_SORT_DEFAULTS[key] ?? 'asc'));
+  };
 
   if (loading) {
     return (
@@ -25,8 +115,8 @@ export function ReportsView() {
 
   if (!report) return null;
 
-  const { totals, byCategory, byCabinet, recentMovements } = report;
-  const maxCategoryCount = Math.max(1, ...byCategory.map((c) => c.count));
+  const { totals, recentMovements } = report;
+  const maxCategoryCount = Math.max(1, ...sortedCategories.map((c) => c.count));
 
   return (
     <div className="space-y-5">
@@ -76,12 +166,21 @@ export function ReportsView() {
       {/* Category & Cabinet Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="bg-white border border-slate-200 rounded-md p-5 space-y-4">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-            <BarChart3 className="w-4 h-4 text-orange-600" />
-            <span>Binders by Document Category</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+              <BarChart3 className="w-4 h-4 text-orange-600" />
+              <span>Binders by Document Category</span>
+            </div>
+            <SortSelect
+              sortBy={categorySort.by}
+              sortDir={categorySort.dir}
+              options={CATEGORY_SORT_OPTIONS}
+              onSortChange={handleCategorySort}
+              onDirToggle={() => handleCategorySort(categorySort.by)}
+            />
           </div>
           <div className="space-y-3">
-            {byCategory.map((cat) => {
+            {sortedCategories.map((cat) => {
               const widthPct = Math.round((cat.count / maxCategoryCount) * 100);
               return (
                 <div key={cat.codePrefix} className="space-y-1">
@@ -102,9 +201,18 @@ export function ReportsView() {
         </div>
 
         <div className="bg-white border border-slate-200 rounded-md p-5 space-y-4">
-          <div className="text-xs font-semibold text-slate-900">Cabinet Storage Capacity</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-slate-900">Cabinet Storage Capacity</div>
+            <SortSelect
+              sortBy={cabinetSort.by}
+              sortDir={cabinetSort.dir}
+              options={CABINET_SORT_OPTIONS}
+              onSortChange={handleCabinetSort}
+              onDirToggle={() => handleCabinetSort(cabinetSort.by)}
+            />
+          </div>
           <div className="space-y-3">
-            {byCabinet.map((cab) => {
+            {sortedCabinets.map((cab) => {
               const pct = Math.min(100, Math.round((cab.binderCount / Math.max(1, cab.capacity)) * 100));
               return (
                 <div key={`${cab.zone}-${cab.cabinet}`} className="space-y-1">
@@ -131,23 +239,49 @@ export function ReportsView() {
 
       {/* Recent Activity */}
       <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 text-xs font-semibold text-slate-900">
-          Recent Desk Circulation Activity
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-slate-900">Recent Desk Circulation Activity</span>
+          <ListToolbar
+            query={movementQuery}
+            onQueryChange={setMovementQuery}
+            placeholder="Search binder, action, handler..."
+            inputWidthClass="w-48 sm:w-56"
+            shown={visibleMovements.length}
+            total={recentMovements.length}
+            isFiltered={movementQuery.trim() !== ''}
+            onClearFilters={() => setMovementQuery('')}
+          >
+            <SortSelect
+              sortBy={movementSort.by}
+              sortDir={movementSort.dir}
+              options={MOVEMENT_SORT_OPTIONS}
+              onSortChange={handleMovementSort}
+              onDirToggle={() => handleMovementSort(movementSort.by)}
+            />
+          </ListToolbar>
         </div>
         <div className="divide-y divide-slate-100">
-          {recentMovements.map((m) => (
-            <div key={m.id} className="px-4 py-2.5 flex items-center justify-between gap-4 text-xs">
-              <div className="min-w-0 truncate">
-                <span className="font-mono text-slate-500 mr-2">{m.binderCode}</span>
-                <span className="font-medium text-slate-900">{m.binderTitle}</span>
-                <span className="text-slate-500 capitalize"> — {m.action.replace('_', ' ')}</span>
-                {m.actorName && <span className="text-slate-600"> by {m.actorName}</span>}
-              </div>
-              <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
-                {formatShortDateTime(m.createdAt)}
-              </span>
+          {visibleMovements.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-slate-500">
+              {recentMovements.length === 0
+                ? 'No recent circulation activity.'
+                : 'No activity matches the current filters.'}
             </div>
-          ))}
+          ) : (
+            visibleMovements.map((m) => (
+              <div key={m.id} className="px-4 py-2.5 flex items-center justify-between gap-4 text-xs">
+                <div className="min-w-0 truncate">
+                  <span className="font-mono text-slate-500 mr-2">{m.binderCode}</span>
+                  <span className="font-medium text-slate-900">{m.binderTitle}</span>
+                  <span className="text-slate-500 capitalize"> — {m.action.replace('_', ' ')}</span>
+                  {m.actorName && <span className="text-slate-600"> by {m.actorName}</span>}
+                </div>
+                <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
+                  {formatShortDateTime(m.createdAt)}
+                </span>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

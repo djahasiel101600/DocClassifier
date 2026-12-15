@@ -1,0 +1,3 @@
+- Feature views are rendered by conditional branches in `App.tsx` keyed off the `NavSection` enum rather than by URL routing.
+- Global read-only data (binders, locations, categories) is held in `App` and threaded down as props; child views receive callbacks (`onRefresh`, `onSelectBinder`, `onFilterByCategory`) to mutate parent state.
+- Cross-cutting overlays (Quick Find modal, Binder Detail drawer, label seed list) live in `App` and are opened/closed via boolean state plus an inspected binder id.

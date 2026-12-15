@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  ArrowUpDown,
   Download,
   Filter,
   LayoutGrid,
@@ -14,11 +13,14 @@ import {
 import { Binder, CategoryItem, LocationItem } from '../types';
 import { api } from '../lib/api';
 import { downloadCsv, formatShortDateTime } from '../lib/imageUtils';
+import { BINDER_SORT_LIST } from '../lib/listSort';
 import { CoverThumbnail } from './CoverThumbnail';
+import { SortSelect, SortableTh } from './ListControls';
 import { StatusIndicator } from './StatusIndicator';
 
 interface BinderRegistryViewProps {
   binders: Binder[];
+  totalCount?: number;
   loading: boolean;
   locations: LocationItem[];
   categories: CategoryItem[];
@@ -41,6 +43,7 @@ interface BinderRegistryViewProps {
 
 export function BinderRegistryView({
   binders,
+  totalCount,
   loading,
   locations,
   categories,
@@ -193,14 +196,13 @@ export function BinderRegistryView({
             <span>Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onSortChange(sortBy === 'updatedAt' ? 'title' : 'updatedAt')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            <ArrowUpDown className="w-3.5 h-3.5" />
-            <span>Sort: {sortBy === 'title' ? 'Name' : 'Updated'} ({sortDir.toUpperCase()})</span>
-          </button>
+          <SortSelect
+            sortBy={sortBy}
+            sortDir={sortDir}
+            options={BINDER_SORT_LIST}
+            onSortChange={onSortChange}
+            onDirToggle={() => onSortChange(sortBy)}
+          />
 
           <div className="flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-md">
             <button
@@ -319,6 +321,11 @@ export function BinderRegistryView({
         <div className="px-4 py-2.5 bg-slate-900 text-white rounded-md flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs font-medium tabular-nums">
             {selectedBinders.length} binder{selectedBinders.length > 1 ? 's' : ''} selected
+            {selectedIds.size > selectedBinders.length && (
+              <span className="text-slate-400">
+                {' '}({selectedIds.size - selectedBinders.length} hidden by filters)
+              </span>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -385,6 +392,9 @@ export function BinderRegistryView({
           <div className="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
             <span className="font-medium text-slate-900 tabular-nums">
               {binders.length} physical binder{binders.length === 1 ? '' : 's'}
+              {totalCount !== undefined && totalCount > binders.length && (
+                <span className="text-slate-500 font-normal"> of {totalCount}</span>
+              )}
             </span>
             <span className="text-[11px] text-slate-500">Click any row to inspect cover & circulation</span>
           </div>
@@ -402,22 +412,62 @@ export function BinderRegistryView({
                       className="rounded border-slate-300 text-orange-600 focus:ring-orange-500"
                     />
                   </th>
-                  <th className="px-3 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => onSortChange('title')}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      <span>Binder Name</span>
-                    </button>
-                  </th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Binder ID</th>
+                  <SortableTh
+                    label="Binder Name"
+                    column="title"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                  />
+                  <SortableTh
+                    label="Binder ID"
+                    column="binderCode"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap"
+                  />
                   <th className="px-3 py-2.5 whitespace-nowrap">QR ID</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Status</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Category</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Cabinet & Shelf</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Date Coverage</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap text-right">Updated</th>
+                  <SortableTh
+                    label="Status"
+                    column="status"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap"
+                  />
+                  <SortableTh
+                    label="Category"
+                    column="category"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap"
+                  />
+                  <SortableTh
+                    label="Cabinet & Shelf"
+                    column="location"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap"
+                  />
+                  <SortableTh
+                    label="Date Coverage"
+                    column="dateCoverage"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap"
+                  />
+                  <SortableTh
+                    label="Updated"
+                    column="updatedAt"
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={onSortChange}
+                    className="whitespace-nowrap text-right"
+                  />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-[13px]">

@@ -1,0 +1,1 @@
+Run `node migrate.ts` (or import it) to bootstrap the SQLite database before starting the server; both scripts honour `DB_PATH` and create `data/` and `dataset/` directories automatically. The server reads `.env` via `dotenv/config` and validates `ENGINE_REQUEST_TIMEOUT_MS` at startup, throwing if out of range.

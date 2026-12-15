@@ -1,0 +1,1 @@
+FastAPI + Uvicorn (run via `uvicorn engine.app:app --host 127.0.0.1 --port 8100`), Pydantic v2 for response schemas, python-dotenv for `ENGINE_*` configuration, and PaddleOCR (PP-OCRv5) as the only model backend.

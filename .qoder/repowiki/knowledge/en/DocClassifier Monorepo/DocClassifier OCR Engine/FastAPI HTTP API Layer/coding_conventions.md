@@ -1,0 +1,4 @@
+- Pydantic response models opt into strictness via `model_config = ConfigDict(extra="forbid")` so unknown fields fail validation instead of being silently dropped.
+- HTTP errors are raised as `fastapi.HTTPException` with explicit status codes (400/413/415/422/500/503) carrying human-readable `detail` strings derived from caught exceptions.
+- Heavy or optional submodules (`engine.train`, `engine.dataset`, `engine.normalize`) are imported lazily inside route handlers rather than at module top level.
+- Dataset location is resolved through a three-tier fallback chain: request body `datasetPath` → `ENGINE_DATASET_DIR` environment variable → default `dataset/` directory relative to the package.

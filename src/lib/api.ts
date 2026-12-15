@@ -13,6 +13,7 @@ import {
   ReportsSummary,
   ReservedSticker,
 } from '../types';
+import type { BinderSortKey } from './listSort';
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -36,7 +37,7 @@ export interface BinderQueryParams {
   locationId?: number | '';
   cabinet?: string;
   overdueOnly?: boolean;
-  sortBy?: string;
+  sortBy?: BinderSortKey;
   sortDir?: 'asc' | 'desc';
 }
 
@@ -346,8 +347,16 @@ export const api = {
     return request<{ deleted: boolean }>(`/api/categories/${id}`, { method: 'DELETE' });
   },
 
-  getCirculationLogs(action = ''): Promise<CirculationLog[]> {
-    const suffix = action ? `?action=${encodeURIComponent(action)}` : '';
+  getCirculationLogs(
+    action = '',
+    opts: { search?: string; sortBy?: string; sortDir?: 'asc' | 'desc' } = {},
+  ): Promise<CirculationLog[]> {
+    const qs = new URLSearchParams();
+    if (action) qs.set('action', action);
+    if (opts.search) qs.set('search', opts.search);
+    if (opts.sortBy) qs.set('sortBy', opts.sortBy);
+    if (opts.sortDir) qs.set('sortDir', opts.sortDir);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<CirculationLog[]>(`/api/circulation${suffix}`);
   },
 

@@ -207,6 +207,36 @@ test('API contract smoke test with an empty database', async (t) => {
   assert.equal(binders.length, 1);
   assert.equal(binders[0].documentType, 'PROCUREMENT_AWARD');
 
+  // Optional sort/search params must stay additive: unknown keys fall back
+  // instead of erroring, and multi-column sort keys accept both directions.
+  const sortedBindersRes = await fetch(
+    `http://127.0.0.1:${port}/api/binders?sortBy=binderCode&sortDir=asc`,
+  );
+  assert.equal(sortedBindersRes.status, 200);
+  assert.ok(Array.isArray(await sortedBindersRes.json()));
+
+  const unknownSortRes = await fetch(
+    `http://127.0.0.1:${port}/api/binders?sortBy=bogus&sortDir=sideways`,
+  );
+  assert.equal(unknownSortRes.status, 200);
+  assert.ok(Array.isArray(await unknownSortRes.json()));
+
+  const locationSortRes = await fetch(
+    `http://127.0.0.1:${port}/api/binders?sortBy=location&sortDir=desc`,
+  );
+  assert.equal(locationSortRes.status, 200);
+  assert.ok(Array.isArray(await locationSortRes.json()));
+
+  const circulationFilteredRes = await fetch(
+    `http://127.0.0.1:${port}/api/circulation?search=Award&sortBy=action&sortDir=asc`,
+  );
+  assert.equal(circulationFilteredRes.status, 200);
+  assert.ok(Array.isArray(await circulationFilteredRes.json()));
+
+  const circulationRes = await fetch(`http://127.0.0.1:${port}/api/circulation`);
+  assert.equal(circulationRes.status, 200);
+  assert.ok(Array.isArray(await circulationRes.json()));
+
   const engineConfigRes = await fetch(`http://127.0.0.1:${port}/api/engine/config`);
   assert.equal(engineConfigRes.status, 200);
   const engineConfig = await engineConfigRes.json();

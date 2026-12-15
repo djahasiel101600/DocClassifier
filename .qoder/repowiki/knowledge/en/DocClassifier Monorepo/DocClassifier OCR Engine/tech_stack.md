@@ -1,0 +1,1 @@
+FastAPI + uvicorn as the HTTP server; PaddleOCR (PP-OCRv5) loaded once into a process-wide singleton; scikit-learn classifier/vectorizer persisted under `engine/models/`; dotenv for `ENGINE_*` configuration.

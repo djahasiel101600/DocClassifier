@@ -1,14 +1,62 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, CheckSquare, Plus, QrCode, XCircle } from 'lucide-react';
 import { AuditDetail, AuditSummary, LocationItem } from '../types';
 import { api } from '../lib/api';
 import { formatShortDateTime } from '../lib/imageUtils';
+import { SortDir, SortState, flipSort, matchesSearch, sortRows } from '../lib/listQuery';
 import { CoverThumbnail } from './CoverThumbnail';
+import { FilterSelect, ListToolbar, SortSelect } from './ListControls';
 
 interface AuditsViewProps {
   locations: LocationItem[];
   onRefresh: () => void;
 }
+
+const RUN_SORT_OPTIONS = [
+  { key: 'createdAt', label: 'Created' },
+  { key: 'title', label: 'Title' },
+  { key: 'status', label: 'Status' },
+  { key: 'verifiedCount', label: 'Verified Count' },
+];
+
+const RUN_SORT_DEFAULTS: Record<string, SortDir> = {
+  createdAt: 'desc',
+  title: 'asc',
+  status: 'asc',
+  verifiedCount: 'desc',
+};
+
+const RUN_ACCESSORS = {
+  createdAt: (a: AuditSummary) => a.createdAt,
+  title: (a: AuditSummary) => a.title,
+  status: (a: AuditSummary) => a.status,
+  verifiedCount: (a: AuditSummary) => a.verifiedCount,
+};
+
+const ITEM_SORT_OPTIONS = [
+  { key: '', label: 'Server order (pending first)' },
+  { key: 'binderCode', label: 'Binder ID' },
+  { key: 'title', label: 'Binder' },
+  { key: 'result', label: 'Result' },
+  { key: 'expectedLocationLabel', label: 'Expected Shelf' },
+];
+
+const ITEM_SORT_DEFAULTS: Record<string, SortDir> = {
+  binderCode: 'asc',
+  title: 'asc',
+  result: 'asc',
+  expectedLocationLabel: 'asc',
+};
+
+const ITEM_ACCESSORS = {
+  binderCode: (i: AuditDetail['items'][number]) => i.binderCode,
+  title: (i: AuditDetail['items'][number]) => i.title,
+  result: (i: AuditDetail['items'][number]) => i.result,
+  expectedLocationLabel: (i: AuditDetail['items'][number]) => i.expectedLocationLabel,
+};
+
+type RunStatusFilter = 'all' | 'in_progress' | 'completed';
+type ItemResultFilter = 'all' | 'pending' | 'verified' | 'missing' | 'misplaced';
 
 export function AuditsView({ locations, onRefresh }: AuditsViewProps) {
   const [audits, setAudits] = useState<AuditSummary[]>([]);
@@ -19,6 +67,45 @@ export function AuditsView({ locations, onRefresh }: AuditsViewProps) {
   const [scanToken, setScanToken] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  const [runQuery, setRunQuery] = useState('');
+  const [runStatus, setRunStatus] = useState<RunStatusFilter>('all');
+  const [runSort, setRunSort] = useState<SortState>({ by: 'createdAt', dir: 'desc' });
+  const [itemQuery, setItemQuery] = useState('');
+  const [itemResult, setItemResult] = useState<ItemResultFilter>('all');
+  const [itemSort, setItemSort] = useState<SortState>({ by: '', dir: 'asc' });
+
+  const visibleAudits = useMemo(() => {
+    const filtered = audits.filter(
+      (a) =>
+        (runStatus === 'all' || a.status === runStatus) &&
+        matchesSearch(runQuery, a.title, a.auditorName, a.locationLabel)
+    );
+    return sortRows(filtered, runSort.by, runSort.dir, RUN_ACCESSORS);
+  }, [audits, runQuery, runStatus, runSort]);
+
+  const visibleItems = useMemo(() => {
+    if (!activeAudit) return [];
+    const filtered = activeAudit.items.filter(
+      (item) =>
+        (itemResult === 'all' || item.result === itemResult) &&
+        matchesSearch(
+          itemQuery,
+          item.title,
+          item.binderCode,
+          item.qrToken,
+          item.expectedLocationLabel
+        )
+    );
+    return sortRows(filtered, itemSort.by, itemSort.dir, ITEM_ACCESSORS);
+  }, [activeAudit, itemQuery, itemResult, itemSort]);
+
+  const handleRunSort = (key: string) => {
+    setRunSort((prev) => flipSort(prev, key, RUN_SORT_DEFAULTS[key] ?? 'asc'));
+  };
+
+  const handleItemSort = (key: string) => {
+    setItemSort((prev) => flipSort(prev, key, ITEM_SORT_DEFAULTS[key] ?? 'asc'));
+  };
 
   const loadAudits = async () => {
     try {
@@ -163,13 +250,50 @@ export function AuditsView({ locations, onRefresh }: AuditsViewProps) {
           <div className="px-4 py-2.5 border-b border-slate-200 text-xs font-semibold text-slate-900">
             Audit Runs ({audits.length})
           </div>
+          <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/40">
+            <ListToolbar
+              query={runQuery}
+              onQueryChange={setRunQuery}
+              placeholder="Search title, auditor, shelf..."
+              inputWidthClass="w-44 sm:w-48"
+              shown={visibleAudits.length}
+              total={audits.length}
+              isFiltered={runQuery.trim() !== '' || runStatus !== 'all'}
+              onClearFilters={() => {
+                setRunQuery('');
+                setRunStatus('all');
+              }}
+            >
+              <FilterSelect
+                label="Status"
+                value={runStatus}
+                onChange={(value) => setRunStatus(value as RunStatusFilter)}
+                options={[
+                  { value: 'all', label: 'All Statuses' },
+                  { value: 'in_progress', label: 'In Progress' },
+                  { value: 'completed', label: 'Completed' },
+                ]}
+              />
+              <SortSelect
+                sortBy={runSort.by}
+                sortDir={runSort.dir}
+                options={RUN_SORT_OPTIONS}
+                onSortChange={handleRunSort}
+                onDirToggle={() => handleRunSort(runSort.by)}
+              />
+            </ListToolbar>
+          </div>
           {audits.length === 0 ? (
             <div className="px-4 py-8 text-center text-xs text-slate-500">
               No shelf audits run yet.
             </div>
+          ) : visibleAudits.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-slate-500">
+              No audits match the current filters.
+            </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {audits.map((a) => (
+              {visibleAudits.map((a) => (
                 <button
                   key={a.id}
                   type="button"
@@ -270,13 +394,50 @@ export function AuditsView({ locations, onRefresh }: AuditsViewProps) {
               </form>
             )}
 
+            <div className="px-5 py-2.5 border-b border-slate-200 bg-slate-50/40">
+              <ListToolbar
+                query={itemQuery}
+                onQueryChange={setItemQuery}
+                placeholder="Search binder, ID, token, shelf..."
+                shown={visibleItems.length}
+                total={activeAudit.items.length}
+                isFiltered={itemQuery.trim() !== '' || itemResult !== 'all'}
+                onClearFilters={() => {
+                  setItemQuery('');
+                  setItemResult('all');
+                }}
+              >
+                <FilterSelect
+                  label="Result"
+                  value={itemResult}
+                  onChange={(value) => setItemResult(value as ItemResultFilter)}
+                  options={[
+                    { value: 'all', label: 'All Results' },
+                    { value: 'pending', label: 'Pending' },
+                    { value: 'verified', label: 'Verified' },
+                    { value: 'missing', label: 'Missing' },
+                    { value: 'misplaced', label: 'Misplaced' },
+                  ]}
+                />
+                <SortSelect
+                  sortBy={itemSort.by}
+                  sortDir={itemSort.dir}
+                  options={ITEM_SORT_OPTIONS}
+                  onSortChange={handleItemSort}
+                  onDirToggle={() => handleItemSort(itemSort.by)}
+                />
+              </ListToolbar>
+            </div>
+
             <div className="divide-y divide-slate-100">
-              {activeAudit.items.length === 0 ? (
+              {visibleItems.length === 0 ? (
                 <div className="px-5 py-10 text-center text-xs text-slate-500">
-                  No shelved binders expected in this audit scope.
+                  {activeAudit.items.length === 0
+                    ? 'No shelved binders expected in this audit scope.'
+                    : 'No audit items match the current filters.'}
                 </div>
               ) : (
-                activeAudit.items.map((item) => (
+                visibleItems.map((item) => (
                   <div key={item.id} className="px-5 py-3 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
                       <CoverThumbnail src={item.coverImageUrl} alt={item.title} className="w-8 h-10" />

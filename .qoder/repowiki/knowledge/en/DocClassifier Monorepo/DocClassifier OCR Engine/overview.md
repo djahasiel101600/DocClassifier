@@ -1,0 +1,1 @@
+FastAPI service that loads a PaddleOCR engine singleton, exposes HTTP endpoints for image processing, warmup, training and lexicon rebuilds, and delegates all work to the deterministic cover pipeline.

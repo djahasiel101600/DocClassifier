@@ -1,0 +1,1 @@
+CLI tools that score the Paddle-based document classifier against hand-checked gold fields and benchmark Ollama transcription/extraction latency and fidelity on the labeled dataset.

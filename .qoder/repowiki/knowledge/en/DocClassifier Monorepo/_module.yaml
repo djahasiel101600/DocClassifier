@@ -1,0 +1,19 @@
+schema_version: 1
+module_path: ""
+title: DocClassifier Monorepo
+scope:
+    - README.md
+    - .gitignore
+    - .dockerignore
+    - Dockerfile
+    - Dockerfile.engine
+    - compose.yaml
+    - index.html
+    - package.json
+    - package-lock.json
+    - tsconfig.json
+    - vite.config.ts
+    - .env.example
+source_files: []
+depends_on: []
+related_to: []

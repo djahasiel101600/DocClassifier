@@ -1,7 +1,27 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FolderTree, Plus, Trash2 } from 'lucide-react';
 import { CategoryItem } from '../types';
 import { api } from '../lib/api';
+import { SortDir, SortState, flipSort, matchesSearch, sortRows } from '../lib/listQuery';
+import { ListToolbar, SortSelect } from './ListControls';
+
+const CATEGORY_SORT_OPTIONS = [
+  { key: 'codePrefix', label: 'Code Prefix' },
+  { key: 'name', label: 'Name' },
+  { key: 'binderCount', label: 'Binders (count)' },
+];
+
+const CATEGORY_SORT_DEFAULTS: Record<string, SortDir> = {
+  codePrefix: 'asc',
+  name: 'asc',
+  binderCount: 'desc',
+};
+
+const CATEGORY_ACCESSORS = {
+  codePrefix: (c: CategoryItem) => c.codePrefix,
+  name: (c: CategoryItem) => c.name,
+  binderCount: (c: CategoryItem) => c.binderCount ?? 0,
+};
 
 interface CategoriesViewProps {
   categories: CategoryItem[];
@@ -20,6 +40,19 @@ export function CategoriesView({
   const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<SortState>({ by: 'codePrefix', dir: 'asc' });
+
+  const visibleCategories = useMemo(() => {
+    const filtered = categories.filter((cat) =>
+      matchesSearch(query, cat.name, cat.codePrefix, cat.keywords, cat.description)
+    );
+    return sortRows(filtered, sort.by, sort.dir, CATEGORY_ACCESSORS);
+  }, [categories, query, sort]);
+
+  const handleSort = (key: string) => {
+    setSort((prev) => flipSort(prev, key, CATEGORY_SORT_DEFAULTS[key] ?? 'asc'));
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,9 +101,36 @@ export function CategoriesView({
           </span>
         </div>
 
+        <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/40">
+          <ListToolbar
+            query={query}
+            onQueryChange={setQuery}
+            placeholder="Search name, prefix, keywords..."
+            shown={visibleCategories.length}
+            total={categories.length}
+            isFiltered={query.trim() !== ''}
+            onClearFilters={() => setQuery('')}
+          >
+            <SortSelect
+              sortBy={sort.by}
+              sortDir={sort.dir}
+              options={CATEGORY_SORT_OPTIONS}
+              onSortChange={handleSort}
+              onDirToggle={() => handleSort(sort.by)}
+            />
+          </ListToolbar>
+        </div>
+
         <div className="divide-y divide-slate-100">
-          {categories.map((cat) => (
-            <div key={cat.id} className="px-4 py-3 flex items-start justify-between gap-4 hover:bg-slate-50/70">
+          {visibleCategories.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-slate-500">
+              {categories.length === 0
+                ? 'No categories defined yet.'
+                : 'No categories match the current filters.'}
+            </div>
+          ) : (
+            visibleCategories.map((cat) => (
+              <div key={cat.id} className="px-4 py-3 flex items-start justify-between gap-4 hover:bg-slate-50/70">
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs font-semibold text-orange-700">
@@ -110,7 +170,8 @@ export function CategoriesView({
                 </button>
               </div>
             </div>
-          ))}
+            ))
+          )}
         </div>
       </div>
 

@@ -1,8 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, History, RotateCcw } from 'lucide-react';
 import { Binder, CirculationLog } from '../types';
 import { api } from '../lib/api';
 import { formatShortDateTime, isBinderOverdue } from '../lib/imageUtils';
+import {
+  SortDir,
+  SortState,
+  flipSort,
+  matchesSearch,
+  sortRows,
+} from '../lib/listQuery';
+import { CIRCULATION_SORT_COLUMNS, CIRCULATION_SORT_LIST } from '../lib/listSort';
+import { ListToolbar, SortSelect, SortableTh } from './ListControls';
 import { StatusIndicator } from './StatusIndicator';
 
 interface CirculationViewProps {
@@ -10,6 +19,38 @@ interface CirculationViewProps {
   binders: Binder[];
   onSelectBinder: (binder: Binder) => void;
   onRefresh: () => void;
+}
+
+const LOAN_SORT_OPTIONS = [
+  { key: 'dueDate', label: 'Due Date' },
+  { key: 'title', label: 'Binder' },
+  { key: 'binderCode', label: 'Binder ID' },
+  { key: 'borrower', label: 'Borrower' },
+  { key: 'department', label: 'Department' },
+  { key: 'homeLocation', label: 'Home Shelf' },
+];
+
+const LOAN_SORT_DEFAULTS: Record<string, SortDir> = {
+  title: 'asc',
+  binderCode: 'asc',
+  borrower: 'asc',
+  department: 'asc',
+  homeLocation: 'asc',
+  dueDate: 'asc',
+};
+
+const LOAN_ACCESSORS = {
+  title: (b: Binder) => b.title,
+  binderCode: (b: Binder) => b.binderCode,
+  borrower: (b: Binder) => b.currentBorrower,
+  department: (b: Binder) => b.borrowerDept,
+  homeLocation: (b: Binder) => b.homeLocationLabel,
+  dueDate: (b: Binder) => b.dueDate,
+};
+
+function circulationDefaultDir(key: string): SortDir {
+  const meta = (CIRCULATION_SORT_COLUMNS as Record<string, { defaultDir: SortDir }>)[key];
+  return meta?.defaultDir ?? 'desc';
 }
 
 export function CirculationView({
@@ -21,7 +62,12 @@ export function CirculationView({
   const [logs, setLogs] = useState<CirculationLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [actionFilter, setActionFilter] = useState('');
+  const [logSearch, setLogSearch] = useState('');
+  const [logSort, setLogSort] = useState<SortState>({ by: 'createdAt', dir: 'desc' });
+  const [loanQuery, setLoanQuery] = useState('');
+  const [loanSort, setLoanSort] = useState<SortState>({ by: 'dueDate', dir: 'asc' });
   const [returningId, setReturningId] = useState<number | null>(null);
+  const logRequestSeqRef = useRef(0);
 
   const borrowedBinders = useMemo(
     () => binders.filter((b) => b.status === 'borrowed'),
@@ -33,21 +79,26 @@ export function CirculationView({
     [borrowedBinders]
   );
 
-  const loadLogs = async () => {
-    setLoadingLogs(true);
-    try {
-      const rows = await api.getCirculationLogs(actionFilter);
-      setLogs(rows);
-    } finally {
-      setLoadingLogs(false);
-    }
-  };
-
   useEffect(() => {
-    if (mode === 'circulation') {
-      loadLogs();
-    }
-  }, [mode, actionFilter, binders]);
+    if (mode !== 'circulation') return;
+    const seq = ++logRequestSeqRef.current;
+    setLoadingLogs(true);
+    api
+      .getCirculationLogs(actionFilter, {
+        search: logSearch,
+        sortBy: logSort.by,
+        sortDir: logSort.dir,
+      })
+      .then((rows) => {
+        if (seq === logRequestSeqRef.current) setLogs(rows);
+      })
+      .catch(() => {
+        if (seq === logRequestSeqRef.current) setLogs([]);
+      })
+      .finally(() => {
+        if (seq === logRequestSeqRef.current) setLoadingLogs(false);
+      });
+  }, [mode, actionFilter, logSearch, logSort.by, logSort.dir, binders]);
 
   const handleQuickReturn = async (binder: Binder) => {
     setReturningId(binder.id);
@@ -63,7 +114,33 @@ export function CirculationView({
     }
   };
 
-  const activeLoans = mode === 'overdue' ? overdueBinders : borrowedBinders;
+  const totalLoans = mode === 'overdue' ? overdueBinders.length : borrowedBinders.length;
+  const loanBase = mode === 'overdue' ? overdueBinders : borrowedBinders;
+
+  const activeLoans = useMemo(() => {
+    const filtered = loanBase.filter((b) =>
+      matchesSearch(
+        loanQuery,
+        b.title,
+        b.binderCode,
+        b.currentBorrower,
+        b.borrowerDept,
+        b.homeLocationLabel
+      )
+    );
+    return sortRows(filtered, loanSort.by, loanSort.dir, LOAN_ACCESSORS);
+  }, [loanBase, loanQuery, loanSort]);
+
+  const handleLoanSort = (column: string) => {
+    setLoanSort((prev) => flipSort(prev, column, LOAN_SORT_DEFAULTS[column] ?? 'asc'));
+  };
+
+  const activeLoansEmptyMessage =
+    loanQuery.trim() !== ''
+      ? `No binders match "${loanQuery.trim()}".`
+      : mode === 'overdue'
+        ? 'No overdue binders — all loans are within their return window.'
+        : 'All physical binders are currently accounted for on shelves.';
 
   return (
     <div className="space-y-5">
@@ -87,23 +164,77 @@ export function CirculationView({
           </span>
         </div>
 
+        <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/40">
+          <ListToolbar
+            query={loanQuery}
+            onQueryChange={setLoanQuery}
+            placeholder="Search title, ID, borrower, shelf..."
+            shown={activeLoans.length}
+            total={totalLoans}
+            isFiltered={loanQuery.trim() !== ''}
+            onClearFilters={() => setLoanQuery('')}
+          >
+            <SortSelect
+              sortBy={loanSort.by}
+              sortDir={loanSort.dir}
+              options={LOAN_SORT_OPTIONS}
+              onSortChange={handleLoanSort}
+              onDirToggle={() => handleLoanSort(loanSort.by)}
+            />
+          </ListToolbar>
+        </div>
+
         {activeLoans.length === 0 ? (
           <div className="px-6 py-10 text-center text-xs text-slate-500">
-            {mode === 'overdue'
-              ? 'No overdue binders — all loans are within their return window.'
-              : 'All physical binders are currently accounted for on shelves.'}
+            {activeLoansEmptyMessage}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                  <th className="px-4 py-2.5">Binder</th>
-                  <th className="px-4 py-2.5">Binder ID</th>
-                  <th className="px-4 py-2.5">Borrower</th>
-                  <th className="px-4 py-2.5">Department</th>
-                  <th className="px-4 py-2.5">Home Shelf</th>
-                  <th className="px-4 py-2.5">Due Date</th>
+                  <SortableTh
+                    label="Binder"
+                    column="title"
+                    sortBy={loanSort.by}
+                    sortDir={loanSort.dir}
+                    onSort={handleLoanSort}
+                  />
+                  <SortableTh
+                    label="Binder ID"
+                    column="binderCode"
+                    sortBy={loanSort.by}
+                    sortDir={loanSort.dir}
+                    onSort={handleLoanSort}
+                  />
+                  <SortableTh
+                    label="Borrower"
+                    column="borrower"
+                    sortBy={loanSort.by}
+                    sortDir={loanSort.dir}
+                    onSort={handleLoanSort}
+                  />
+                  <SortableTh
+                    label="Department"
+                    column="department"
+                    sortBy={loanSort.by}
+                    sortDir={loanSort.dir}
+                    onSort={handleLoanSort}
+                  />
+                  <SortableTh
+                    label="Home Shelf"
+                    column="homeLocation"
+                    sortBy={loanSort.by}
+                    sortDir={loanSort.dir}
+                    onSort={handleLoanSort}
+                  />
+                  <SortableTh
+                    label="Due Date"
+                    column="dueDate"
+                    sortBy={loanSort.by}
+                    sortDir={loanSort.dir}
+                    onSort={handleLoanSort}
+                  />
                   <th className="px-4 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
@@ -149,20 +280,49 @@ export function CirculationView({
       {mode === 'circulation' && (
         <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs font-semibold text-slate-900">Complete Movement Ledger</span>
-            <select
-              value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
-              className="px-2.5 py-1 text-xs border border-slate-200 rounded bg-white"
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-900">Complete Movement Ledger</span>
+              <span className="text-[11px] text-slate-500">Latest 250 events</span>
+            </div>
+            <ListToolbar
+              query={logSearch}
+              onQueryChange={setLogSearch}
+              placeholder="Search ledger (binder, actor, notes)..."
+              inputWidthClass="w-60 sm:w-72"
+              shown={logs.length}
+              total={logs.length}
+              isFiltered={actionFilter !== '' || logSearch.trim() !== ''}
+              onClearFilters={() => {
+                setActionFilter('');
+                setLogSearch('');
+              }}
             >
-              <option value="">All Actions</option>
-              <option value="indexed">Indexed</option>
-              <option value="borrowed">Pulled Out / Borrowed</option>
-              <option value="returned">Returned</option>
-              <option value="relocated">Relocated</option>
-              <option value="audited">Audited</option>
-              <option value="marked_missing">Flagged Missing</option>
-            </select>
+              <select
+                value={actionFilter}
+                onChange={(e) => setActionFilter(e.target.value)}
+                aria-label="Filter ledger by action"
+                className="px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white"
+              >
+                <option value="">All Actions</option>
+                <option value="indexed">Indexed</option>
+                <option value="borrowed">Pulled Out / Borrowed</option>
+                <option value="returned">Returned</option>
+                <option value="relocated">Relocated</option>
+                <option value="audited">Audited</option>
+                <option value="marked_missing">Flagged Missing</option>
+              </select>
+              <SortSelect
+                sortBy={logSort.by}
+                sortDir={logSort.dir}
+                options={CIRCULATION_SORT_LIST}
+                onSortChange={(key) =>
+                  setLogSort((prev) => flipSort(prev, key, circulationDefaultDir(key)))
+                }
+                onDirToggle={() =>
+                  setLogSort((prev) => flipSort(prev, prev.by, circulationDefaultDir(prev.by)))
+                }
+              />
+            </ListToolbar>
           </div>
 
           <div className="overflow-x-auto">

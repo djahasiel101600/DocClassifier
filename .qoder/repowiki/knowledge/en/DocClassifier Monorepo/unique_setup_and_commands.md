@@ -1,0 +1,1 @@
+`npm run dev` builds and starts the Express server (which also serves the Vite-built SPA); `npm run migrate` runs `migrate.ts` against the SQLite DB; `docker compose up --build` brings up both `docclassifier` and `docclassifier-engine` services on the external `office-network`.

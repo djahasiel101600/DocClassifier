@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { Binder, LocationItem, ReservedSticker } from '../types';
 import { api } from '../lib/api';
+import { matchesSearch } from '../lib/listQuery';
+import { ListToolbar } from './ListControls';
 import { QrCodeImage } from './QrCodeSvg';
 
 interface QrLabelsViewProps {
@@ -52,6 +54,9 @@ export function QrLabelsView({ binders, locations, initialSelectedIds }: QrLabel
   const [rangeStart, setRangeStart] = useState('');
   const [rangeEnd, setRangeEnd] = useState('');
   const [rangeAttempted, setRangeAttempted] = useState(false);
+  const [binderQuery, setBinderQuery] = useState('');
+  const [locQuery, setLocQuery] = useState('');
+  const [poolQuery, setPoolQuery] = useState('');
 
   // Guards a second click that lands before React re-renders the disabled button.
   const reserveInFlightRef = useRef(false);
@@ -124,9 +129,39 @@ export function QrLabelsView({ binders, locations, initialSelectedIds }: QrLabel
     [binders, selectedIds]
   );
 
+  // Filtered views are for the chooser grids only; selection resolves against the full lists.
+  const visibleBinders = useMemo(
+    () =>
+      binders.filter((b) =>
+        matchesSearch(
+          binderQuery,
+          b.binderCode,
+          b.title,
+          b.qrToken,
+          b.locationLabel,
+          b.homeLocationLabel
+        )
+      ),
+    [binders, binderQuery]
+  );
+
+  const visibleLocations = useMemo(
+    () =>
+      locations.filter((loc) =>
+        matchesSearch(locQuery, loc.cabinet, loc.shelf, loc.zone, loc.description)
+      ),
+    [locations, locQuery]
+  );
+
   const selectedLocations = useMemo(
     () => locations.filter((l) => selectedLocIds.has(l.id)),
     [locations, selectedLocIds]
+  );
+
+  // Never filter reservedPool itself: positional range printing indexes it by position.
+  const poolView = useMemo(
+    () => reservedPool.filter((s) => matchesSearch(poolQuery, s.binderCode, s.qrToken)),
+    [reservedPool, poolQuery]
   );
 
   const toggleId = (id: number) => {
@@ -147,6 +182,7 @@ export function QrLabelsView({ binders, locations, initialSelectedIds }: QrLabel
     });
   };
 
+  // reservedPool is intentionally unfiltered: positions (#N) map to this exact order.
   const rangeState = useMemo(() => {
     const startRaw = rangeStart.trim();
     const endRaw = rangeEnd.trim();
@@ -310,8 +346,24 @@ export function QrLabelsView({ binders, locations, initialSelectedIds }: QrLabel
               </div>
             </div>
 
+            <ListToolbar
+              query={binderQuery}
+              onQueryChange={setBinderQuery}
+              placeholder="Filter binders (ID, title, QR, shelf)..."
+              inputWidthClass="w-52 sm:w-64"
+              shown={visibleBinders.length}
+              total={binders.length}
+              isFiltered={binderQuery.trim() !== ''}
+              onClearFilters={() => setBinderQuery('')}
+            />
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
-              {binders.map((b) => {
+              {visibleBinders.length === 0 ? (
+                <div className="col-span-full px-3 py-6 text-center text-xs text-slate-500">
+                  No binders match the current filter.
+                </div>
+              ) : (
+                visibleBinders.map((b) => {
                 const checked = selectedIds.has(b.id);
                 return (
                   <label
@@ -330,7 +382,8 @@ export function QrLabelsView({ binders, locations, initialSelectedIds }: QrLabel
                     <span className="truncate font-medium text-slate-900">{b.title}</span>
                   </label>
                 );
-              })}
+                })
+              )}
             </div>
           </div>
         )}
@@ -450,6 +503,29 @@ export function QrLabelsView({ binders, locations, initialSelectedIds }: QrLabel
               </div>
             )}
 
+            <div className="flex flex-wrap items-center gap-2">
+              <ListToolbar
+                query={poolQuery}
+                onQueryChange={setPoolQuery}
+                placeholder="Filter unused pool (BND code, token)..."
+                inputWidthClass="w-56 sm:w-64"
+                shown={poolView.length}
+                total={reservedPool.length}
+                isFiltered={poolQuery.trim() !== ''}
+                onClearFilters={() => setPoolQuery('')}
+              />
+              {poolQuery.trim() !== '' && (
+                <button
+                  type="button"
+                  disabled={poolView.length === 0}
+                  onClick={() => setActiveBatchStickers(poolView)}
+                  className="px-3 py-1.5 text-xs font-medium rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Load {poolView.length} Filtered
+                </button>
+              )}
+            </div>
+
             <div className="rounded border border-slate-200 bg-slate-50/70 p-3 space-y-2">
               <div className="flex flex-wrap items-end gap-3">
                 <div className="space-y-0.5">
@@ -560,8 +636,24 @@ export function QrLabelsView({ binders, locations, initialSelectedIds }: QrLabel
               </div>
             </div>
 
+            <ListToolbar
+              query={locQuery}
+              onQueryChange={setLocQuery}
+              placeholder="Filter shelves (cabinet, shelf, zone)..."
+              inputWidthClass="w-52 sm:w-64"
+              shown={visibleLocations.length}
+              total={locations.length}
+              isFiltered={locQuery.trim() !== ''}
+              onClearFilters={() => setLocQuery('')}
+            />
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1">
-              {locations.map((loc) => {
+              {visibleLocations.length === 0 ? (
+                <div className="col-span-full px-3 py-6 text-center text-xs text-slate-500">
+                  No shelves match the current filter.
+                </div>
+              ) : (
+                visibleLocations.map((loc) => {
                 const checked = selectedLocIds.has(loc.id);
                 return (
                   <label
@@ -582,7 +674,8 @@ export function QrLabelsView({ binders, locations, initialSelectedIds }: QrLabel
                     <span className="text-slate-500 truncate">({loc.zone})</span>
                   </label>
                 );
-              })}
+                })
+              )}
             </div>
           </div>
         )}

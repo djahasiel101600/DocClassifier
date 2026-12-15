@@ -1,0 +1,12 @@
+schema_version: 1
+module_path: backend_api
+title: Express API Server & SQLite Schema Migrations
+scope:
+    - server.ts
+    - migrate.ts
+    - migrations/
+source_files: []
+depends_on: []
+related_to:
+    - path: frontend_app
+    - path: ocr_engine

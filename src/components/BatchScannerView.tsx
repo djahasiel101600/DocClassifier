@@ -11,6 +11,7 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  Search,
   Sparkles,
   Trash2,
   Video,
@@ -34,6 +35,15 @@ import {
   saveStagedQueue,
 } from "../lib/stagedQueueStorage";
 import { ReviewLinePanel } from "./ReviewLinePanel";
+import { ListToolbar, SortSelect } from "./ListControls";
+import {
+  SortAccessors,
+  SortDir,
+  SortState,
+  flipSort,
+  matchesSearch,
+  sortRows,
+} from "../lib/listQuery";
 
 interface BatchScannerViewProps {
   locations: LocationItem[];
@@ -60,6 +70,32 @@ const LIVE_QR_MAX_WIDTH = 1280; // live frames are scanned at (up to) full camer
 const QR_RESCAN_INTERVAL_MS = 300;
 const CAPTURE_COOLDOWN_MS = 1300;
 const MANUAL_SNAP_MIN_GAP_MS = 500;
+
+// Queue filtering/sorting is render-only: commit, duplicate checks, and persistence
+// always read the full `queue` / `readyItems` arrays, never `displayedQueue`.
+const QUEUE_SORT_OPTIONS = [
+  { key: "order", label: "Capture order" },
+  { key: "title", label: "Title" },
+  { key: "binderCode", label: "Sticker / Binder ID" },
+  { key: "confidence", label: "Confidence" },
+];
+const QUEUE_SORT_DEFAULTS: Record<string, SortDir> = {
+  order: "asc",
+  title: "asc",
+  binderCode: "asc",
+  confidence: "desc",
+};
+const CONFIDENCE_RANK: Record<BatchStagedItem["confidence"], number> = {
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+const QUEUE_SORT_ACCESSORS: SortAccessors<BatchStagedItem> = {
+  order: () => 0,
+  title: (item) => item.title,
+  binderCode: (item) => item.preAssignedBinderCode || "",
+  confidence: (item) => CONFIDENCE_RANK[item.confidence] ?? 0,
+};
 
 /* ------------------------------------------------------------------ */
 /* Shared interaction tokens: one focus ring, one set of controls.     */
@@ -162,6 +198,11 @@ export function BatchScannerView({
 }: BatchScannerViewProps) {
   const [intakeMode, setIntakeMode] = useState<IntakeMode>("handsfree");
   const [queueFilter, setQueueFilter] = useState<QueueFilterTab>("all");
+  const [queueQuery, setQueueQuery] = useState("");
+  const [queueSort, setQueueSort] = useState<SortState>({
+    by: "order",
+    dir: "asc",
+  });
   const [ocrConcurrency, setOcrConcurrency] = useState(
     DEFAULT_OCR_CONCURRENCY,
   );
@@ -1233,6 +1274,33 @@ export function BatchScannerView({
     if (queueFilter === "ready") return highConfidenceReady;
     return queue;
   }, [queueFilter, queue, exceptionItems, highConfidenceReady]);
+
+  // Render-only view: search + sort derived from the active tab's rows. Nothing
+  // that writes (commit, duplicate checks, persistence) reads this list.
+  const displayedQueue = useMemo(() => {
+    const q = queueQuery.trim();
+    const matched = q
+      ? visibleQueue.filter((item) =>
+          matchesSearch(
+            q,
+            item.fileName,
+            item.title,
+            item.unitCode,
+            item.seriesCode,
+            item.dateCoverage,
+            item.preAssignedBinderCode,
+            item.ocrError,
+          ),
+        )
+      : visibleQueue;
+    return sortRows(matched, queueSort.by, queueSort.dir, QUEUE_SORT_ACCESSORS);
+  }, [visibleQueue, queueQuery, queueSort]);
+
+  const handleQueueSort = (key: string) => {
+    setQueueSort((prev) =>
+      flipSort(prev, key, QUEUE_SORT_DEFAULTS[key] ?? "asc"),
+    );
+  };
 
   const activeLocationObj = useMemo(
     () => locations.find((l) => l.id === defaultLocationId) ?? null,
@@ -2372,6 +2440,28 @@ export function BatchScannerView({
           )}
         </div>
 
+        {queue.length > 0 && (
+          <div className="flex flex-wrap items-end gap-2 border-b border-slate-200 bg-slate-50/60 px-3 py-2 sm:px-4">
+            <ListToolbar
+              query={queueQuery}
+              onQueryChange={setQueueQuery}
+              placeholder="Search staged covers..."
+              inputWidthClass="w-44 sm:w-56"
+              shown={displayedQueue.length}
+              total={visibleQueue.length}
+              isFiltered={queueQuery.trim().length > 0}
+              onClearFilters={() => setQueueQuery("")}
+            />
+            <SortSelect
+              sortBy={queueSort.by}
+              sortDir={queueSort.dir}
+              options={QUEUE_SORT_OPTIONS}
+              onSortChange={handleQueueSort}
+              onDirToggle={() => handleQueueSort(queueSort.by)}
+            />
+          </div>
+        )}
+
         {visibleQueue.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-4 py-10 text-center sm:px-6 sm:py-12">
             {queueFilter === "exceptions" && queue.length > 0 ? (
@@ -2387,9 +2477,23 @@ export function BatchScannerView({
                   : "No items match this queue tab."}
             </p>
           </div>
+        ) : displayedQueue.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center sm:px-6 sm:py-12">
+            <Search className="h-6 w-6 text-slate-300" aria-hidden="true" />
+            <p className="max-w-md text-xs leading-relaxed text-slate-600">
+              No staged covers match "{queueQuery.trim()}".
+            </p>
+            <button
+              type="button"
+              onClick={() => setQueueQuery("")}
+              className={`min-h-9 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 ${FOCUS}`}
+            >
+              Clear search
+            </button>
+          </div>
         ) : (
           <ul className="divide-y divide-slate-200">
-            {visibleQueue.map((item) => {
+            {displayedQueue.map((item) => {
               const hasException = isExceptionItem(item);
               const fid = (k: string) => `${item.tempId}-${k}`;
               const accent = hasException

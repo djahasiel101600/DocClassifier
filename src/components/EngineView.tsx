@@ -35,6 +35,14 @@ import {
   OcrMetadataField,
   OcrMetadataFieldType,
 } from "../types";
+import {
+  SortDir,
+  SortState,
+  flipSort,
+  matchesSearch,
+  sortRows,
+} from "../lib/listQuery";
+import { SortSelect } from "./ListControls";
 
 const FIELD_TYPES: Array<{ value: OcrMetadataFieldType; label: string }> = [
   { value: "text", label: "Text" },
@@ -47,6 +55,24 @@ const FIELD_TYPES: Array<{ value: OcrMetadataFieldType; label: string }> = [
 const FIELD_TYPE_LABEL: Record<string, string> = Object.fromEntries(
   FIELD_TYPES.map((t) => [t.value, t.label]),
 );
+
+const SCHEMA_SORT_OPTIONS = [
+  { key: "displayName", label: "Name" },
+  { key: "documentType", label: "Document type" },
+  { key: "fieldCount", label: "Fields (count)" },
+];
+
+const SCHEMA_SORT_DEFAULTS: Record<string, SortDir> = {
+  displayName: "asc",
+  documentType: "asc",
+  fieldCount: "desc",
+};
+
+const SCHEMA_ACCESSORS = {
+  displayName: (schema: OcrDocumentSchema) => schema.displayName,
+  documentType: (schema: OcrDocumentSchema) => schema.documentType,
+  fieldCount: (schema: OcrDocumentSchema) => schema.fields.length,
+};
 
 /* Shared interaction tokens: one focus ring, one set of button styles. */
 const FOCUS =
@@ -338,6 +364,10 @@ export function EngineView() {
   const [token, setToken] = useState("");
   const [showToken, setShowToken] = useState(false);
   const [filter, setFilter] = useState("");
+  const [schemaSort, setSchemaSort] = useState<SortState>({
+    by: "displayName",
+    dir: "asc",
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [training, setTraining] = useState(false);
@@ -668,14 +698,23 @@ export function EngineView() {
   );
 
   const visibleSchemas = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return schemas;
-    return schemas.filter(
-      (schema) =>
-        schema.displayName.toLowerCase().includes(q) ||
-        schema.documentType.toLowerCase().includes(q),
+    const filtered = schemas.filter((schema) =>
+      matchesSearch(
+        filter,
+        schema.displayName,
+        schema.documentType,
+        schema.description,
+        ...(schema.detectionKeywords ?? []),
+      ),
     );
-  }, [schemas, filter]);
+    return sortRows(filtered, schemaSort.by, schemaSort.dir, SCHEMA_ACCESSORS);
+  }, [schemas, filter, schemaSort]);
+
+  const handleSchemaSort = (key: string) => {
+    setSchemaSort((prev) =>
+      flipSort(prev, key, SCHEMA_SORT_DEFAULTS[key] ?? "asc"),
+    );
+  };
 
   const allCollapsed =
     draft.fields.length > 0 && fieldIds.every((id) => collapsed[id]);
@@ -1077,17 +1116,30 @@ export function EngineView() {
             </button>
           </div>
 
-          {schemas.length > 6 && (
-            <div className="relative border-b border-slate-200 p-2">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                aria-label="Filter document types"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-                placeholder="Filter types"
-                className={`${INPUT} min-h-9 pl-8`}
+          {schemas.length > 0 && (
+            <div className="space-y-2 border-b border-slate-200 p-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  aria-label="Filter document types"
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value)}
+                  placeholder="Filter types"
+                  className={`${INPUT} min-h-9 pl-8`}
+                />
+              </div>
+              <SortSelect
+                sortBy={schemaSort.by}
+                sortDir={schemaSort.dir}
+                options={SCHEMA_SORT_OPTIONS}
+                onSortChange={handleSchemaSort}
+                onDirToggle={() => handleSchemaSort(schemaSort.by)}
+                label="Sort by"
               />
+              <div className="text-[11px] tabular-nums text-slate-500">
+                Showing {visibleSchemas.length} of {schemas.length}
+              </div>
             </div>
           )}
 
