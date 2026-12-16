@@ -1,1 +1,0 @@
-End-to-end pipeline that decodes a cover image, runs PaddleOCR, classifies the document type, extracts structured fields via deterministic rules, and assesses confidence for clerk review.

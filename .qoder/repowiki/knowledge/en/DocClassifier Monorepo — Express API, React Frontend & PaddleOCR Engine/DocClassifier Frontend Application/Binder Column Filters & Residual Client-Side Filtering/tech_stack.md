@@ -1,1 +1,0 @@
-TypeScript-only; relies on `matchesSearch` from `./listQuery` for title substring matching and uses ISO `YYYY-MM-DD` strings validated by a regex for date fields.

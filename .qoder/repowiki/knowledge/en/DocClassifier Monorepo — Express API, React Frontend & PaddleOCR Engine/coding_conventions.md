@@ -1,3 +1,0 @@
-- Service configuration is externalized through environment variables rather than hard-coded constants, with defaults supplied in `compose.yaml` via `${VAR:-default}` syntax.
-- Each service declares its own `security_opt: no-new-privileges:true` and `cap_drop: ALL` in `compose.yaml`, running non-root where applicable.
-- Long-running or model-heavy services expose a `/health` HTTP endpoint used by Docker `healthcheck` blocks instead of relying on process exit codes.

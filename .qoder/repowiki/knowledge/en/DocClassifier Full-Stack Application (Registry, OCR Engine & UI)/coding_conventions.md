@@ -1,0 +1,6 @@
+- Sortable column definitions live in a single `listSort.ts` map (`BINDER_SORT_COLUMNS`, `CIRCULATION_SORT_COLUMNS`) whose keys are whitelisted on the server side before any SQL is built, so user input never reaches the ORDER BY clause text.
+- User-supplied LIKE searches are escaped via `escapeLike(value).replace(/[!%_]/g, '!$&')` and paired with `ESCAPE '!'` in every generated SQL fragment, keeping wildcards literal.
+- CSV-style multi-select query parameters (`statusIn`, `categoryIds`, `cabinetIn`, `shelfIn`) are parsed through `parseCsvParam`, de-duplicated, trimmed, and type-filtered before being interpolated as parameterized `IN (...)` lists.
+- Client-side filter state is normalized through dedicated `normalize*` functions (`normalizeBinderColumnFilters`, `parseLocationState`) that coerce untrusted persisted or partial values into complete typed objects before use.
+- Stale async responses are discarded using an incrementing `listRequestSeqRef` counter checked against the current ref value before calling `setState`, preventing slow earlier requests from overwriting newer results.
+- Error banners in the UI include a Retry button that re-invokes `loadReferenceData`/`loadFilteredBinders`, and load errors are stored in a `loadError` state surfaced as a dismissible alert with the original message.

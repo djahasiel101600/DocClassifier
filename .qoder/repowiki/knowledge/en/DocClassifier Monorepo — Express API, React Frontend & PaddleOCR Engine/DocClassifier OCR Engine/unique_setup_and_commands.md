@@ -1,1 +1,0 @@
-Run with `uvicorn engine.app:app --host 127.0.0.1 --port 8100`. A POST to `/warmup` must be issued before the first `/process` call to load models eagerly and avoid penalising the first scanned cover.

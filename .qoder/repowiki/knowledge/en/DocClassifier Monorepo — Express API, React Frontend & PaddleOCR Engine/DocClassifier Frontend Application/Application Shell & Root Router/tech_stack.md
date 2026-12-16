@@ -1,1 +1,0 @@
-React 18 with `createRoot` from `react-dom/client`, Tailwind CSS v4 via `@import "tailwindcss"` and `@theme`, Lucide icons (`Menu`, `ScanLine`, `Search`), and a Vite-style module graph importing `./types`, `./lib/api`, `./lib/imageUtils`, and `./components/*`.

@@ -1,1 +1,0 @@
-Python standard library plus PIL for image preprocessing; `eval.py` uses the project's `engine.paddle_engine.PaddleEngine` and `engine.pipeline`; `ocr_bench.py` calls Ollama's `/api/chat` HTTP endpoint directly via `urllib` and consumes prompts from `src.ocr.prompts`.

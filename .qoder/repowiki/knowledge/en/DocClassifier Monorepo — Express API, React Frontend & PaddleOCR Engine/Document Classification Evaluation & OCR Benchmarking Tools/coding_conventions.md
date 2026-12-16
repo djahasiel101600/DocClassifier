@@ -1,5 +1,0 @@
-- Each tool computes `REPO_ROOT = Path(__file__).resolve().parents[1]` and inserts it into `sys.path` before importing project packages, so scripts run from any working directory.
-- Long-running loops wrap each cover/model call in a bare `except Exception` with a `# noqa: BLE001` comment so one bad input does not abort the whole run.
-- Per-cover results are written incrementally to a JSON file after every iteration, enabling resume semantics via `--resume`.
-- String comparison helpers (`clean`, `normalize`) fold case and collapse whitespace runs before scoring, so casing/spacing differences are not filed as errors.
-- Benchmark output is emitted as one JSON object per record via a shared `emit(record)` helper that prints with `ensure_ascii=False` and `flush=True`.

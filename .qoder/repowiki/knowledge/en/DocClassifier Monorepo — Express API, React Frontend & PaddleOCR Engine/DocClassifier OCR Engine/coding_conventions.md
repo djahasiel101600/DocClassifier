@@ -1,4 +1,0 @@
-- Heavy dependencies (PaddleOCR, sklearn models) are accessed through the `get_engine()` singleton in `pipeline.py` rather than constructed per-request.
-- Expensive or optional modules (`train`, `dataset`) are imported lazily inside handler bodies so they do not contribute to cold start.
-- Dataset location is resolved uniformly via `_dataset_dir()`, preferring an explicit `datasetPath` payload, then the `ENGINE_DATASET_DIR` environment variable, then a relative `dataset/` path.
-- HTTP handlers translate domain exceptions (`ValueError`, `EngineError`, `OSError`) into specific FastAPI `HTTPException` status codes instead of letting them propagate.

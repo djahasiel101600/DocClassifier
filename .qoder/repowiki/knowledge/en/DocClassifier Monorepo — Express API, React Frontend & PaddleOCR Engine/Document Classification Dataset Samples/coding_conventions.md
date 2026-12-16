@@ -1,3 +1,0 @@
-- Each document sample is stored as a `.jpg` image paired with a `.txt` file sharing the same base name inside its category directory.
-- Category directories are named in UPPER_SNAKE_CASE describing the document type (e.g. `REPORT_ADA`, `EQUIPMENT_MONTHLY`).
-- Empty placeholder directories are kept in version control via `.gitkeep` files.

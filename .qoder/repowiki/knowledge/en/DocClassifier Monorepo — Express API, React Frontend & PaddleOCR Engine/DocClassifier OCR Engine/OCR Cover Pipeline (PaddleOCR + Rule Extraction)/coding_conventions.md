@@ -1,6 +1,0 @@
-- Heavy optional imports (numpy, PIL, paddleocr, sklearn) are deferred inside functions so the service can start and answer health checks without loading them.
-- Configuration is read exclusively from environment variables with documented defaults rather than constructor arguments, keeping deployment knobs uniform across preprocess, engine, and lexicon.
-- Downstream consumers receive a `LineSet` with `spaced` and `squashed` views instead of raw text, so regex rules operate on two canonicalised transcripts of the same page.
-- Every extraction step records evidence via `Extraction.record(field, rule, line_ids)` so confidence scoring can later inspect which rule produced a value and its source lines.
-- Uncertainty is propagated as explicit flags (`uncertain_spacing`, `from_model`, `blank`) and surfaced as human-readable `reviewReasons` / `confidenceReason` strings rather than being hidden in empty fields.
-- Test doubles implement the same `Engine` Protocol as production (`warm`, `read`, `info`), allowing tests to exercise the full pipeline with `FakeEngine` rows.

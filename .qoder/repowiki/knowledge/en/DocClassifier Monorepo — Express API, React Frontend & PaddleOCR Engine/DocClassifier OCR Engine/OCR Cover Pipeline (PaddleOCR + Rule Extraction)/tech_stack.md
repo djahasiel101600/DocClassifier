@@ -1,1 +1,0 @@
-PaddleOCR v5 mobile detection/recognition models (`PP-OCRv5_mobile_det`, `PP-OCRv5_mobile_rec`), Pillow for EXIF-aware decode, numpy arrays in BGR layout, scikit-learn `LinearSVC` pickled classifier under `engine/models/classifier.pkl` with a matching `vectorizer.pkl`, and a JSON lexicon at `engine/lexicon.json` for free-text re-spacing.

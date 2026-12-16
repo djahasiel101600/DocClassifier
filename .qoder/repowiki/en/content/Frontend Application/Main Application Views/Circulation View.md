@@ -21,13 +21,14 @@
 4. [Architecture Overview](#architecture-overview)
 5. [Detailed Component Analysis](#detailed-component-analysis)
 6. [Search and Sort Capabilities](#search-and-sort-capabilities)
-7. [Dependency Analysis](#dependency-analysis)
-8. [Performance Considerations](#performance-considerations)
-9. [Troubleshooting Guide](#troubleshooting-guide)
-10. [Conclusion](#conclusion)
+7. [Virtual Scrolling Implementation](#virtual-scrolling-implementation)
+8. [Dependency Analysis](#dependency-analysis)
+9. [Performance Considerations](#performance-considerations)
+10. [Troubleshooting Guide](#troubleshooting-guide)
+11. [Conclusion](#conclusion)
 
 ## Introduction
-The Circulation View provides a focused interface for managing the borrowing and return lifecycle of physical binders. It supports check-in/check-out operations, due date management, borrower tracking, an audit trail through circulation history logs, status updates, and reporting capabilities. The component integrates with a binder registry to reflect real-time status changes and exposes endpoints that power overdue detection, movement ledgers, and analytics. **Updated**: The view now implements comprehensive search and sort capabilities across multiple fields with a centralized sorting system, enabling users to efficiently filter and organize circulation data. The circulation log actions have been expanded to include 'categorized' for bulk category reassignment operations.
+The Circulation View provides a focused interface for managing the borrowing and return lifecycle of physical binders. It supports check-in/check-out operations, due date management, borrower tracking, an audit trail through circulation history logs, status updates, and reporting capabilities. The component integrates with a binder registry to reflect real-time status changes and exposes endpoints that power overdue detection, movement ledgers, and analytics. The view implements comprehensive search and sort capabilities across multiple fields with a centralized sorting system, enabling users to efficiently filter and organize circulation data. The circulation log actions have been expanded to include 'categorized' for bulk category reassignment operations. **Enhanced Performance**: The view now implements dual virtual scrolling for both active loans and circulation history logs with separate visible count controls, improving performance when dealing with large datasets by only rendering currently visible content while maintaining progressive loading capabilities.
 
 ## Project Structure
 The Circulation View is implemented as a React component that:
@@ -37,6 +38,7 @@ The Circulation View is implemented as a React component that:
 - Calls API methods to perform circulation actions and fetch logs with query parameters
 - Uses shared utilities for formatting dates, computing overdue status, and handling search/sort operations
 - Integrates reusable list controls for consistent UI patterns
+- Implements dual virtual scrolling for optimal performance with large datasets
 
 ```mermaid
 graph TB
@@ -54,31 +56,31 @@ MIGRATION["migrations/005-circulation-log-actions.ts"] --> SERVER
 ```
 
 **Diagram sources**
-- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
+- [CirculationView.tsx:1-443](file://src/components/CirculationView.tsx#L1-L443)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
-- [api.ts:1-403](file://src/lib/api.ts#L1-L403)
+- [api.ts:1-462](file://src/lib/api.ts#L1-L462)
 - [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
-- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 - [server.ts:1-2803](file://server.ts#L1-L2803)
 - [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 **Section sources**
-- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
+- [CirculationView.tsx:1-443](file://src/components/CirculationView.tsx#L1-L443)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
-- [api.ts:1-403](file://src/lib/api.ts#L1-L403)
+- [api.ts:1-462](file://src/lib/api.ts#L1-L462)
 - [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
-- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 - [server.ts:1-2803](file://server.ts#L1-L2803)
 - [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 ## Core Components
-- **CirculationView**: Main UI for active loans, overdue list, and full movement ledger. Supports filtering logs by action (including the new 'categorized' action), multi-field search, and column-based sorting with persistent state.
+- **CirculationView**: Main UI for active loans, overdue list, and full movement ledger. Supports filtering logs by action (including the new 'categorized' action), multi-field search, and column-based sorting with persistent state. **Enhanced**: Now implements dual virtual scrolling with separate visible count controls for both active loans and circulation history logs.
 - **BinderDetailDrawer**: Detailed binder inspector with circulation operations (borrow, return, relocate, mark missing), metadata editing, and per-binder circulation timeline.
 - **api.ts**: Client-side HTTP client exposing methods for binder queries, circulation actions, logs with search/sort parameters, audits, and reports.
 - **types.ts**: Shared TypeScript interfaces for Binder, CirculationLog, ReportsSummary, and related models. **Updated**: CirculationAction type now includes 'categorized'.
@@ -95,16 +97,17 @@ Key responsibilities:
 - Audit trail: persist every circulation action with actor, department, locations, due date, and notes. **Updated**: Now includes 'categorized' action for bulk category reassignments.
 - Reporting: aggregate totals, category distribution, cabinet capacity, and recent movements.
 - **Enhanced Search & Sort**: Multi-field text search across title, ID, borrower, department, and location; column-based sorting with direction toggling; server-side pagination limited to 250 entries.
+- **Dual Virtual Scrolling**: Separate visible count controls for active loans and circulation history logs, progressively loading data while maintaining optimal performance.
 
 **Section sources**
-- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
+- [CirculationView.tsx:1-443](file://src/components/CirculationView.tsx#L1-L443)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
-- [api.ts:1-403](file://src/lib/api.ts#L1-L403)
+- [api.ts:1-462](file://src/lib/api.ts#L1-L462)
 - [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
-- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 - [server.ts:1-2803](file://server.ts#L1-L2803)
 - [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
@@ -142,8 +145,8 @@ CV->>CV : Update display with new results
 ```
 
 **Diagram sources**
-- [CirculationView.tsx:82-101](file://src/components/CirculationView.tsx#L82-L101)
-- [api.ts:350-361](file://src/lib/api.ts#L350-L361)
+- [CirculationView.tsx:86-105](file://src/components/CirculationView.tsx#L86-L105)
+- [api.ts:409-420](file://src/lib/api.ts#L409-L420)
 - [server.ts:2041-2112](file://server.ts#L2041-L2112)
 
 ## Detailed Component Analysis
@@ -156,12 +159,14 @@ Responsibilities:
 - Render two main sections with full search and sort capabilities:
   - Active borrowed/overdue table with searchable fields and sortable columns
   - Complete movement ledger with multi-field search, action filtering, and column sorting
+- **Enhanced**: Implement dual virtual scrolling with separate visible count controls for optimal performance
 
 Data flow:
 - useEffect triggers loadLogs when mode, actionFilter, logSearch, or logSort change
 - handleQuickReturn calls api.circulateBinder with action 'returned' and targetLocationId from binder.homeLocationId
 - After successful return, onRefresh is called to refresh parent state
 - useMemo computes activeLoans with search filtering and sorting using LOAN_ACCESSORS
+- **New**: Separate state management for visibleLoanCount and visibleLogCount enables independent pagination
 
 Overdue logic:
 - isBinderOverdue compares current date with dueDate for borrowed binders
@@ -193,15 +198,21 @@ UserAction --> |Click Return| QuickReturn["api.circulateBinder(id, {action:'retu
 QuickReturn --> Refresh["onRefresh()"]
 Refresh --> End(["Updated UI"])
 DisplayResults --> End
+UserAction --> |Show More Loans| IncrementLoans["setVisibleLoanCount(count + 50)"]
+UserAction --> |Show More Events| IncrementLogs["setVisibleLogCount(count + 50)"]
+IncrementLoans --> DisplayResults
+IncrementLogs --> DisplayResults
 ```
 
 **Diagram sources**
-- [CirculationView.tsx:82-101](file://src/components/CirculationView.tsx#L82-L101)
-- [CirculationView.tsx:120-132](file://src/components/CirculationView.tsx#L120-L132)
-- [CirculationView.tsx:134-136](file://src/components/CirculationView.tsx#L134-L136)
+- [CirculationView.tsx:86-105](file://src/components/CirculationView.tsx#L86-L105)
+- [CirculationView.tsx:107-119](file://src/components/CirculationView.tsx#L107-L119)
+- [CirculationView.tsx:124-149](file://src/components/CirculationView.tsx#L124-L149)
+- [CirculationView.tsx:291-303](file://src/components/CirculationView.tsx#L291-L303)
+- [CirculationView.tsx:422-434](file://src/components/CirculationView.tsx#L422-L434)
 
 **Section sources**
-- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
+- [CirculationView.tsx:1-443](file://src/components/CirculationView.tsx#L1-L443)
 - [imageUtils.ts:438-456](file://src/lib/imageUtils.ts#L438-L456)
 
 ### BinderDetailDrawer Component
@@ -289,7 +300,7 @@ Error handling:
 - [api.ts:17-30](file://src/lib/api.ts#L17-L30)
 - [api.ts:161-183](file://src/lib/api.ts#L161-L183)
 - [api.ts:274-289](file://src/lib/api.ts#L274-L289)
-- [api.ts:350-361](file://src/lib/api.ts#L350-L361)
+- [api.ts:409-420](file://src/lib/api.ts#L409-L420)
 - [api.ts:349-352](file://src/lib/api.ts#L349-L352)
 
 ### Types and Utilities
@@ -440,8 +451,75 @@ J --> K["Updated UI Display"]
 - [CirculationView.tsx:120-136](file://src/components/CirculationView.tsx#L120-L136)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
-- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 - [server.ts:2041-2112](file://server.ts#L2041-L2112)
+
+## Virtual Scrolling Implementation
+
+### Dual Virtual Scrolling Architecture
+The CirculationView now implements sophisticated virtual scrolling with separate controls for each major section:
+
+**Active Loans Virtual Scrolling**:
+- Initial display shows 50 loans (INITIAL_VISIBLE_ROWS constant)
+- Progressive loading via "Show More Loans" button
+- Independent state management with `visibleLoanCount`
+- Automatically resets to initial count when loan data changes
+- Optimizes rendering performance for large loan datasets
+
+**Circulation History Virtual Scrolling**:
+- Separate visible count control with `visibleLogCount` state
+- Initial display shows 50 circulation events
+- Progressive loading via "Show More Events" button
+- Independent pagination from active loans
+- Resets to initial count when circulation logs change
+
+**Performance Benefits**:
+- Reduced DOM manipulation for large datasets
+- Lower memory footprint during initial load
+- Improved scroll performance with fewer elements
+- Progressive loading maintains user experience
+- Independent pagination prevents cross-section interference
+
+**Implementation Details**:
+- `INITIAL_VISIBLE_ROWS = 50` constant for consistent chunk size
+- `useMemo` hooks optimize computed slices: `activeLoans.slice(0, visibleLoanCount)` and `logs.slice(0, visibleLogCount)`
+- `remainingLoans` and `remainingLogs` calculations determine when to show "Show More" buttons
+- Effect hooks reset visible counts when underlying data changes
+- Button handlers increment visible counts by INITIAL_VISIBLE_ROWS
+
+```mermaid
+flowchart TD
+A["Component Mount"] --> B["Initialize visibleLoanCount = 50"]
+A --> C["Initialize visibleLogCount = 50"]
+B --> D["Render first 50 loans"]
+C --> E["Render first 50 events"]
+D --> F{"More loans available?"}
+E --> G{"More events available?"}
+F --> |Yes| H["Show 'Show More Loans' button"]
+F --> |No| I["Hide button"]
+G --> |Yes| J["Show 'Show More Events' button"]
+G --> |No| K["Hide button"]
+H --> L["onClick: setVisibleLoanCount(count + 50)"]
+J --> M["onClick: setVisibleLogCount(count + 50)"]
+L --> N["Re-render with expanded range"]
+M --> O["Re-render with expanded range"]
+N --> P["Calculate remaining loans"]
+O --> Q["Calculate remaining events"]
+P --> F
+Q --> G
+```
+
+**Diagram sources**
+- [CirculationView.tsx:51-73](file://src/components/CirculationView.tsx#L51-L73)
+- [CirculationView.tsx:124-149](file://src/components/CirculationView.tsx#L124-L149)
+- [CirculationView.tsx:291-303](file://src/components/CirculationView.tsx#L291-L303)
+- [CirculationView.tsx:422-434](file://src/components/CirculationView.tsx#L422-L434)
+
+**Section sources**
+- [CirculationView.tsx:51-73](file://src/components/CirculationView.tsx#L51-L73)
+- [CirculationView.tsx:124-149](file://src/components/CirculationView.tsx#L124-L149)
+- [CirculationView.tsx:291-303](file://src/components/CirculationView.tsx#L291-L303)
+- [CirculationView.tsx:422-434](file://src/components/CirculationView.tsx#L422-L434)
 
 ## Dependency Analysis
 Component dependencies:
@@ -455,6 +533,7 @@ Runtime coupling:
 - UI components are decoupled from persistence via api.ts
 - Backend enforces business rules and persists data atomically
 - Search and sort logic is centralized in shared modules for consistency
+- **Enhanced**: Virtual scrolling state is isolated within CirculationView, preventing unnecessary re-renders
 
 Potential circular dependencies:
 - None detected between modules; dependencies are unidirectional (UI -> api -> server)
@@ -479,26 +558,26 @@ MIGRATION["005-circulation-log-actions.ts"] --> SERVER
 ```
 
 **Diagram sources**
-- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
+- [CirculationView.tsx:1-443](file://src/components/CirculationView.tsx#L1-L443)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
-- [api.ts:1-403](file://src/lib/api.ts#L1-L403)
+- [api.ts:1-462](file://src/lib/api.ts#L1-L462)
 - [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
-- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 - [server.ts:1-2803](file://server.ts#L1-L2803)
 - [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
 **Section sources**
-- [CirculationView.tsx:1-394](file://src/components/CirculationView.tsx#L1-L394)
+- [CirculationView.tsx:1-443](file://src/components/CirculationView.tsx#L1-L443)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
-- [api.ts:1-403](file://src/lib/api.ts#L1-L403)
+- [api.ts:1-462](file://src/lib/api.ts#L1-L462)
 - [types.ts:1-282](file://src/types.ts#L1-L282)
 - [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
-- [ListControls.tsx:1-200](file://src/components/ListControls.tsx#L1-L200)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 - [server.ts:1-2803](file://server.ts#L1-L2803)
 - [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
 
@@ -510,6 +589,9 @@ MIGRATION["005-circulation-log-actions.ts"] --> SERVER
 - **Enhanced Performance**: Client-side search and sort for immediate feedback; server-side search and sort for large datasets; debounced API calls with request sequence validation; efficient SQL queries with proper indexing and JOIN optimization
 - Search and sort state management prevents unnecessary re-renders with useMemo and useCallback patterns
 - **Updated**: Database migration optimizes circulation_logs table structure while maintaining backward compatibility
+- **Dual Virtual Scrolling**: Separate visible count controls reduce DOM manipulation and improve rendering performance for large datasets
+- **Progressive Loading**: Users can progressively load more data without overwhelming the browser with large initial payloads
+- **Memory Optimization**: Only currently visible content is rendered, reducing memory footprint significantly
 
 [No sources needed since this section provides general guidance]
 
@@ -524,6 +606,8 @@ Common issues and resolutions:
 - **Sort not working**: Confirm sort keys exist in CIRCULATION_SORT_COLUMNS; verify SQL expressions are correct; check server whitelist validation
 - **Performance issues**: Monitor API response times; check for excessive re-renders; validate search query complexity
 - **Categorized action not appearing**: Ensure migration 005-circulation-log-actions.ts has been applied; verify database schema supports 'categorized' action type
+- **Virtual scrolling not working**: Check visibleLoanCount and visibleLogCount state initialization; verify INITIAL_VISIBLE_ROWS constant; ensure Show More buttons are properly wired
+- **Progressive loading issues**: Verify useMemo hooks for computed slices; check effect hooks for data change detection; confirm button handlers increment counts correctly
 
 Debugging steps:
 - Inspect browser console for API errors and network requests
@@ -532,6 +616,7 @@ Debugging steps:
 - Use GET /api/circulation with various parameters to test search and sort functionality
 - Check server logs for SQL query execution and performance metrics
 - **Updated**: Verify bulk category reassignment endpoint returns 'categorized' action logs
+- **Virtual Scrolling Debug**: Check React DevTools for component re-renders; monitor DOM node count; verify visible count state changes
 
 **Section sources**
 - [server.ts:1708-1807](file://server.ts#L1708-L1807)
@@ -541,8 +626,9 @@ Debugging steps:
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
 - [005-circulation-log-actions.ts:1-38](file://migrations/005-circulation-log-actions.ts#L1-L38)
+- [CirculationView.tsx:51-73](file://src/components/CirculationView.tsx#L51-L73)
 
 ## Conclusion
-The Circulation View provides a robust, user-friendly interface for managing binder circulation workflows with comprehensive search and sort capabilities. It supports check-in/check-out, due date tracking, borrower attribution, and a comprehensive audit trail. Integration with the binder registry ensures real-time status updates, while server-side validations and transactions maintain data integrity. **Enhanced Features**: The new search and sort system enables efficient data exploration through multi-field text search, column-based sorting with direction control, and centralized query logic shared between client and server. Reporting endpoints enable analytics on inventory, categories, cabinets, and recent movements. **Updated**: The addition of the 'categorized' action type supports bulk category reassignment operations, expanding the circulation workflow to include category management with full audit trail logging. Future enhancements could include pagination for logs, advanced notifications for overdue items, expanded reporting filters, additional search operators for more precise filtering, and enhanced category management features.
+The Circulation View provides a robust, user-friendly interface for managing binder circulation workflows with comprehensive search and sort capabilities. It supports check-in/check-out, due date tracking, borrower attribution, and a comprehensive audit trail. Integration with the binder registry ensures real-time status updates, while server-side validations and transactions maintain data integrity. The new search and sort system enables efficient data exploration through multi-field text search, column-based sorting with direction control, and centralized query logic shared between client and server. Reporting endpoints enable analytics on inventory, categories, cabinets, and recent movements. The addition of the 'categorized' action type supports bulk category reassignment operations, expanding the circulation workflow to include category management with full audit trail logging. **Enhanced Performance**: The implementation of dual virtual scrolling with separate visible count controls for both active loans and circulation history logs significantly improves performance when dealing with large datasets by only rendering currently visible content while maintaining progressive loading capabilities. Future enhancements could include pagination for logs, advanced notifications for overdue items, expanded reporting filters, additional search operators for more precise filtering, enhanced category management features, and optimized virtual scrolling with windowed rendering for even larger datasets.
 
 [No sources needed since this section summarizes without analyzing specific files]

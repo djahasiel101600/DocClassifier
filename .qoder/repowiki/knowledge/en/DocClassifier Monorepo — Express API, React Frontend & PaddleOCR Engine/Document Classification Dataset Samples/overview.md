@@ -1,1 +1,0 @@
-Holds annotated sample documents (JPEG images paired with .txt OCR/transcription files) organized by document type for training and validating the document classifier.

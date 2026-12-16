@@ -1,0 +1,1 @@
+A single-repo full-stack binder registry and cover-page OCR system: an Express + SQLite server that proxies a Python PaddleOCR engine, plus a React/Vite client with filtering, sorting, bulk operations, QR scanning and label printing.

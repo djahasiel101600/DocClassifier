@@ -1,9 +1,0 @@
-schema_version: 1
-module_path: tools_eval
-title: Document Classification Evaluation & OCR Benchmarking Tools
-scope:
-    - tools/
-source_files: []
-depends_on: []
-related_to:
-    - path: dataset_samples

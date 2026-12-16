@@ -1,1 +1,0 @@
-Browser `window.localStorage` with JSON serialization; no external dependencies.

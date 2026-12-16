@@ -1,1 +1,0 @@
-None — the module is imported directly by list views and requires no build or env setup.

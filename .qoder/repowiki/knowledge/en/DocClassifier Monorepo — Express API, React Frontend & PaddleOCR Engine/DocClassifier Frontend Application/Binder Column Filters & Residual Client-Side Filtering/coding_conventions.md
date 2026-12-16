@@ -1,4 +1,0 @@
-- Filter state is normalized through dedicated `read*` helpers that coerce unknown inputs into safe defaults rather than throwing.
-- Prefix-match behavior for identifier fields is expressed via a `PrefixMatchMode` union ('prefix' | 'exact') paired with a corresponding `*Mode` field in the filter object.
-- Date range filters are modeled as separate `after`/`before` string pairs and evaluated together by a shared `withinDateRange` helper that excludes rows missing the date entirely.
-- Column activity is exposed both per-column (`hasActiveColumnFilter`) and aggregated (`countActiveBinderColumnFilters`) using the same `BinderFilterColumnKey` union.

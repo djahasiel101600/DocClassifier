@@ -12,6 +12,7 @@
 - [LocationsView.tsx](file://src/components/LocationsView.tsx)
 - [CategoriesView.tsx](file://src/components/CategoriesView.tsx)
 - [QrScannerView.tsx](file://src/components/QrScannerView.tsx)
+- [ListControls.tsx](file://src/components/ListControls.tsx)
 - [types.ts](file://src/types.ts)
 - [api.ts](file://src/lib/api.ts)
 - [imageUtils.ts](file://src/lib/imageUtils.ts)
@@ -29,7 +30,7 @@
 9. [Conclusion](#conclusion)
 
 ## Introduction
-This document describes the supporting user interface components used across the application’s binder registry, circulation desk, shelf audits, and classification workflows. It explains each component’s purpose, props, events, styling approach, accessibility features, and how it integrates with shared types and API utilities. The goal is to help developers understand how to use, extend, and troubleshoot these components without diving into unrelated parts of the codebase.
+This document describes the supporting user interface components used across the application's binder registry, circulation desk, shelf audits, and classification workflows. It explains each component's purpose, props, events, styling approach, accessibility features, and how it integrates with shared types and API utilities. The goal is to help developers understand how to use, extend, and troubleshoot these components without diving into unrelated parts of the codebase.
 
 ## Project Structure
 The supporting UI components live under `src/components`. They are small, focused React components that:
@@ -48,9 +49,12 @@ BinderDetailDrawer --> StatusIndicator
 QrScannerView["QrScannerView.tsx"] --> CoverThumbnail
 QrScannerView --> StatusIndicator
 AuditsView["AuditsView.tsx"] --> CoverThumbnail
+AuditsView --> ListControls["ListControls.tsx"]
+LocationsView["LocationsView.tsx"] --> ListControls
+CategoriesView["CategoriesView.tsx"] --> ListControls
 ReviewLinePanel["ReviewLinePanel.tsx"] --> imageUtils["imageUtils.ts"]
-LocationsView["LocationsView.tsx"] --> api["api.ts"]
-CategoriesView["CategoriesView.tsx"] --> api
+LocationsView --> api["api.ts"]
+CategoriesView --> api
 AuditsView --> api
 QrScannerView --> api
 BinderDetailDrawer --> api
@@ -59,29 +63,31 @@ QuickFindModal --> api
 
 **Diagram sources**
 - [Sidebar.tsx:1-189](file://src/components/Sidebar.tsx#L1-L189)
-- [QuickFindModal.tsx:1-137](file://src/components/QuickFindModal.tsx#L1-L137)
+- [QuickFindModal.tsx:1-169](file://src/components/QuickFindModal.tsx#L1-L169)
 - [CoverThumbnail.tsx:1-34](file://src/components/CoverThumbnail.tsx#L1-L34)
 - [StatusIndicator.tsx:1-54](file://src/components/StatusIndicator.tsx#L1-L54)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
-- [AuditsView.tsx:1-335](file://src/components/AuditsView.tsx#L1-L335)
-- [LocationsView.tsx:1-285](file://src/components/LocationsView.tsx#L1-L285)
-- [CategoriesView.tsx:1-187](file://src/components/CategoriesView.tsx#L1-L187)
+- [AuditsView.tsx:1-496](file://src/components/AuditsView.tsx#L1-L496)
+- [LocationsView.tsx:1-403](file://src/components/LocationsView.tsx#L1-L403)
+- [CategoriesView.tsx:1-248](file://src/components/CategoriesView.tsx#L1-L248)
 - [QrScannerView.tsx:1-417](file://src/components/QrScannerView.tsx#L1-L417)
 - [ReviewLinePanel.tsx:1-308](file://src/components/ReviewLinePanel.tsx#L1-L308)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 - [api.ts](file://src/lib/api.ts)
 - [imageUtils.ts](file://src/lib/imageUtils.ts)
 
 **Section sources**
 - [Sidebar.tsx:1-189](file://src/components/Sidebar.tsx#L1-L189)
-- [QuickFindModal.tsx:1-137](file://src/components/QuickFindModal.tsx#L1-L137)
+- [QuickFindModal.tsx:1-169](file://src/components/QuickFindModal.tsx#L1-L169)
 - [CoverThumbnail.tsx:1-34](file://src/components/CoverThumbnail.tsx#L1-L34)
 - [StatusIndicator.tsx:1-54](file://src/components/StatusIndicator.tsx#L1-L54)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
-- [AuditsView.tsx:1-335](file://src/components/AuditsView.tsx#L1-L335)
-- [LocationsView.tsx:1-285](file://src/components/LocationsView.tsx#L1-L285)
-- [CategoriesView.tsx:1-187](file://src/components/CategoriesView.tsx#L1-L187)
+- [AuditsView.tsx:1-496](file://src/components/AuditsView.tsx#L1-L496)
+- [LocationsView.tsx:1-403](file://src/components/LocationsView.tsx#L1-L403)
+- [CategoriesView.tsx:1-248](file://src/components/CategoriesView.tsx#L1-L248)
 - [QrScannerView.tsx:1-417](file://src/components/QrScannerView.tsx#L1-L417)
 - [ReviewLinePanel.tsx:1-308](file://src/components/ReviewLinePanel.tsx#L1-L308)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 - [api.ts](file://src/lib/api.ts)
 - [imageUtils.ts](file://src/lib/imageUtils.ts)
 
@@ -98,18 +104,20 @@ This section summarizes the key supporting components and their responsibilities
 - LocationsView: Cabinet and shelf management with capacity bars and per-shelf binder lists.
 - CategoriesView: Classification rules for auto-routing based on prefix and OCR keywords.
 - QrScannerView: Desk scanner with camera support, manual lookup, and immediate circulation operations.
+- ListControls: Reusable list controls including toolbar, sorting, filtering, and column-specific filters with full accessibility support.
 
 **Section sources**
 - [Sidebar.tsx:1-189](file://src/components/Sidebar.tsx#L1-L189)
 - [StatusIndicator.tsx:1-54](file://src/components/StatusIndicator.tsx#L1-L54)
-- [QuickFindModal.tsx:1-137](file://src/components/QuickFindModal.tsx#L1-L137)
+- [QuickFindModal.tsx:1-169](file://src/components/QuickFindModal.tsx#L1-L169)
 - [CoverThumbnail.tsx:1-34](file://src/components/CoverThumbnail.tsx#L1-L34)
 - [ReviewLinePanel.tsx:1-308](file://src/components/ReviewLinePanel.tsx#L1-L308)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
-- [AuditsView.tsx:1-335](file://src/components/AuditsView.tsx#L1-L335)
-- [LocationsView.tsx:1-285](file://src/components/LocationsView.tsx#L1-L285)
-- [CategoriesView.tsx:1-187](file://src/components/CategoriesView.tsx#L1-L187)
+- [AuditsView.tsx:1-496](file://src/components/AuditsView.tsx#L1-L496)
+- [LocationsView.tsx:1-403](file://src/components/LocationsView.tsx#L1-L403)
+- [CategoriesView.tsx:1-248](file://src/components/CategoriesView.tsx#L1-L248)
 - [QrScannerView.tsx:1-417](file://src/components/QrScannerView.tsx#L1-L417)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 
 ## Architecture Overview
 The supporting components follow a consistent pattern:
@@ -138,7 +146,7 @@ Modal-->>User : onSelectBinder(binder) and onClose()
 ```
 
 **Diagram sources**
-- [QuickFindModal.tsx:1-137](file://src/components/QuickFindModal.tsx#L1-L137)
+- [QuickFindModal.tsx:1-169](file://src/components/QuickFindModal.tsx#L1-L169)
 - [CoverThumbnail.tsx:1-34](file://src/components/CoverThumbnail.tsx#L1-L34)
 - [StatusIndicator.tsx:1-54](file://src/components/StatusIndicator.tsx#L1-L54)
 - [api.ts](file://src/lib/api.ts)
@@ -262,13 +270,13 @@ Modal-->>User : onSelectBinder(binder), onClose()
 ```
 
 **Diagram sources**
-- [QuickFindModal.tsx:1-137](file://src/components/QuickFindModal.tsx#L1-L137)
+- [QuickFindModal.tsx:1-169](file://src/components/QuickFindModal.tsx#L1-L169)
 - [CoverThumbnail.tsx:1-34](file://src/components/CoverThumbnail.tsx#L1-L34)
 - [StatusIndicator.tsx:1-54](file://src/components/StatusIndicator.tsx#L1-L54)
 - [api.ts](file://src/lib/api.ts)
 
 **Section sources**
-- [QuickFindModal.tsx:1-137](file://src/components/QuickFindModal.tsx#L1-L137)
+- [QuickFindModal.tsx:1-169](file://src/components/QuickFindModal.tsx#L1-L169)
 
 ### Cover Thumbnail Display
 Purpose:
@@ -311,7 +319,7 @@ Styling:
 - Confidence score badges with color tones.
 
 Accessibility:
-- Section labeled “What the engine read”.
+- Section labeled "What the engine read".
 - Buttons include focus rings and aria labels for scores.
 - Titles show text and percentage confidence.
 
@@ -396,6 +404,59 @@ Drawer-->>User : onUpdated()
 **Section sources**
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
 
+### List Controls Component
+Purpose:
+- Provides reusable list controls including search toolbar, sorting, filtering, and column-specific filters with comprehensive accessibility support.
+
+Props:
+- `query`: Current search query string.
+- `onQueryChange(value)`: Handler for search input changes.
+- `placeholder`: Custom placeholder text for search input.
+- `ariaLabel`: Accessible label for the search input.
+- `inputWidthClass`: Custom width classes for the search input.
+- `shown`: Number of currently visible items.
+- `total`: Total number of items.
+- `isFiltered`: Boolean indicating if filters are active.
+- `onClearFilters()`: Handler to clear all filters.
+- `children`: Additional filter controls to display in the toolbar.
+
+Events:
+- Search input changes trigger `onQueryChange`.
+- Clear filters button triggers `onClearFilters`.
+
+Styling:
+- Responsive flex layout with wrap behavior.
+- Consistent input styling with focus rings and search icon.
+- Mobile-friendly sizing and spacing.
+
+Accessibility:
+- Proper label associations using `useId()` hooks for form inputs.
+- Consistent naming conventions for form inputs.
+- Improved focus management throughout the component.
+- Filter popover system with proper focus restoration.
+- Search inputs with consistent styling and mobile-friendly behaviors.
+
+```mermaid
+flowchart TD
+Toolbar["ListToolbar"] --> SearchInput["Search Input"]
+SearchInput --> ClearButton["Clear Button"]
+Toolbar --> Children["Additional Filters"]
+Toolbar --> Stats["Showing X of Y"]
+Toolbar --> ClearAll["Clear Filters Button"]
+SortSelect["SortSelect"] --> Label["Label with htmlFor"]
+SortSelect --> Select["Select with id"]
+SortSelect --> Toggle["Direction Toggle"]
+FilterPopover["FilterPopover"] --> Trigger["Trigger Button"]
+FilterPopover --> Panel["Dialog Panel"]
+Panel --> Content["Filter Content"]
+```
+
+**Diagram sources**
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
+
+**Section sources**
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
+
 ### Audits View for Shelf Audits
 Purpose:
 - Create shelf audits, verify binder tokens, mark items present or missing, and finalize audits.
@@ -421,7 +482,7 @@ Accessibility:
 - Empty states provide guidance.
 
 **Section sources**
-- [AuditsView.tsx:1-335](file://src/components/AuditsView.tsx#L1-L335)
+- [AuditsView.tsx:1-496](file://src/components/AuditsView.tsx#L1-L496)
 
 ### Locations View for Cabinet Management
 Purpose:
@@ -449,7 +510,7 @@ Accessibility:
 - Empty states guide user interaction.
 
 **Section sources**
-- [LocationsView.tsx:1-285](file://src/components/LocationsView.tsx#L1-L285)
+- [LocationsView.tsx:1-403](file://src/components/LocationsView.tsx#L1-L403)
 
 ### Categories View for Classification Rules
 Purpose:
@@ -476,7 +537,7 @@ Accessibility:
 - Placeholder examples guide keyword entry.
 
 **Section sources**
-- [CategoriesView.tsx:1-187](file://src/components/CategoriesView.tsx#L1-L187)
+- [CategoriesView.tsx:1-248](file://src/components/CategoriesView.tsx#L1-L248)
 
 ### QR Scanner View for Desk Scanning
 Purpose:
@@ -558,6 +619,8 @@ Components --> Components
 - ReviewLinePanel computes highlighted sets with `useMemo` to minimize recalculations.
 - QrScannerView cancels animation frames and stops media tracks on cleanup to prevent leaks.
 - StatusIndicator performs simple conditional rendering with minimal overhead.
+- ListControls uses `useId()` hooks for stable IDs and efficient DOM references.
+- Filter popovers in ListControls manage focus restoration and event listeners properly.
 
 [No sources needed since this section provides general guidance]
 
@@ -568,15 +631,18 @@ Common issues and resolutions:
 - OCR boxes misaligned in ReviewLinePanel: Box overlays require non-rotated pages and valid dimensions; otherwise, text-only mode is used.
 - Metadata save failures in BinderDetailDrawer: Validate required fields and network connectivity; error banners show server responses.
 - Audit token verification failures in AuditsView: Verify token matches a shelved binder; error messages clarify recognition issues.
+- List controls accessibility issues: Ensure proper label associations with `useId()` hooks and consistent naming conventions for form inputs.
+- Filter popover focus problems: Verify focus restoration when closing popovers and proper event listener cleanup.
 
 **Section sources**
 - [QrScannerView.tsx:1-417](file://src/components/QrScannerView.tsx#L1-L417)
-- [QuickFindModal.tsx:1-137](file://src/components/QuickFindModal.tsx#L1-L137)
+- [QuickFindModal.tsx:1-169](file://src/components/QuickFindModal.tsx#L1-L169)
 - [ReviewLinePanel.tsx:1-308](file://src/components/ReviewLinePanel.tsx#L1-L308)
 - [BinderDetailDrawer.tsx:1-671](file://src/components/BinderDetailDrawer.tsx#L1-L671)
-- [AuditsView.tsx:1-335](file://src/components/AuditsView.tsx#L1-L335)
+- [AuditsView.tsx:1-496](file://src/components/AuditsView.tsx#L1-L496)
+- [ListControls.tsx:1-752](file://src/components/ListControls.tsx#L1-L752)
 
 ## Conclusion
-These supporting UI components provide a cohesive set of tools for navigation, search, OCR review, binder inspection, shelf audits, location management, classification rules, and desk scanning. They share consistent patterns for props, events, styling, and accessibility, making them easy to integrate and extend. When building new features, reuse these components and follow their established conventions for consistency and reliability.
+These supporting UI components provide a cohesive set of tools for navigation, search, OCR review, binder inspection, shelf audits, location management, classification rules, desk scanning, and list controls. They share consistent patterns for props, events, styling, and accessibility, making them easy to integrate and extend. When building new features, reuse these components and follow their established conventions for consistency and reliability. The ListControls component now provides comprehensive accessibility support with proper label associations, consistent naming conventions, improved focus management, and mobile-friendly behaviors.
 
 [No sources needed since this section summarizes without analyzing specific files]

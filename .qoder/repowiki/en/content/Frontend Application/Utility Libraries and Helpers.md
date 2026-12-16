@@ -29,21 +29,21 @@
 ## Introduction
 This document explains the frontend utility libraries that power binder cover intake, OCR processing, batch operations, and consistent list management:
 - API client library for backend communication with enhanced query parameter handling
-- Image utilities for cover compression, QR handling, sample generation, overdue detection, and CSV export
+- Image utilities for cover compression, QR handling, sample generation, overdue detection, CSV export, and optimized timestamp formatting
 - Staged queue storage for durable, browser-based batch operation management
-- **New**: List filtering and sorting utilities providing consistent search, sort, and filter functionality across all views
-- **New**: ListControls component library offering reusable UI components for search bars, sortable columns, and filter controls
+- List filtering and sorting utilities providing consistent search, sort, and filter functionality across all views
+- ListControls component library offering reusable UI components for search bars, sortable columns, and filter controls
 
 It also shows how these utilities integrate with React components such as the Batch Scanner, App shell, and various data views, including request/response patterns, error handling, configuration options, and practical usage examples.
 
 ## Project Structure
 The utilities live under `src/lib` and are consumed by React components and server-side endpoints:
 - `src/lib/api.ts`: Typed HTTP client wrapping fetch calls to `/api/*` endpoints with enhanced query parameter support.
-- `src/lib/imageUtils.ts`: Browser image helpers, QR decoding/parsing, audio feedback, sample cover generation, overdue detection, and CSV download.
+- `src/lib/imageUtils.ts`: Browser image helpers, QR decoding/parsing, audio feedback, sample cover generation, overdue detection, CSV download, and optimized short date formatting.
 - `src/lib/stagedQueueStorage.ts`: IndexedDB-backed staged queue persistence with validation and write batching.
-- `src/lib/listQuery.ts`: **New** Shared filtering/sorting helpers for in-memory list views with search matching, row sorting, and sort state management.
-- `src/lib/listSort.ts`: **New** Centralized sort column definitions shared between server whitelists and client controls.
-- `src/components/ListControls.tsx`: **New** Reusable React components for list toolbars, sortable table headers, sort selectors, and filter controls.
+- `src/lib/listQuery.ts`: Shared filtering/sorting helpers for in-memory list views with search matching, row sorting, and sort state management.
+- `src/lib/listSort.ts`: Centralized sort column definitions shared between server whitelists and client controls.
+- `src/components/ListControls.tsx`: Reusable React components for list toolbars, sortable table headers, sort selectors, and filter controls.
 - `src/types.ts`: Shared TypeScript interfaces used by both utilities and UI components.
 - `src/components/BatchScannerView.tsx`: Orchestrates camera capture, staging, OCR queueing, duplicate checks, and commit flows using all utilities.
 - `src/App.tsx`: Loads reference data through the API client.
@@ -99,7 +99,7 @@ LC --> LQ
 - [BatchScannerView.tsx:20-35](file://src/components/BatchScannerView.tsx#L20-L35)
 - [App.tsx:59-93](file://src/App.tsx#L59-L93)
 - [api.ts:1-403](file://src/lib/api.ts#L1-L403)
-- [imageUtils.ts:1-475](file://src/lib/imageUtils.ts#L1-L475)
+- [imageUtils.ts:1-477](file://src/lib/imageUtils.ts#L1-L477)
 - [stagedQueueStorage.ts:1-209](file://src/lib/stagedQueueStorage.ts#L1-L209)
 - [listQuery.ts:1-84](file://src/lib/listQuery.ts#L1-L84)
 - [listSort.ts:1-51](file://src/lib/listSort.ts#L1-L51)
@@ -112,7 +112,7 @@ LC --> LQ
 - API client (`api.ts`)
   - Centralized `request<T>()` helper sets JSON headers, parses responses, and throws on non-OK status.
   - Methods include engine config/warmup, OCR extraction, binder CRUD, circulation, categories/locations, audits, reports, stickers, and batch duplicate checking/committing.
-  - **Enhanced**: Query builders now use URLSearchParams for consistent parameter handling and support typed sort keys via `BinderSortKey`.
+  - Query builders use URLSearchParams for consistent parameter handling and support typed sort keys via `BinderSortKey`.
   - Request/response types are aligned with `types.ts`.
 
 - Image utilities (`imageUtils.ts`)
@@ -120,20 +120,20 @@ LC --> LQ
   - Captures frames from `<video>` elements.
   - Generates sample covers, stickered covers, and shelf cards.
   - Decodes and parses QR payloads into structured kinds (shelf, binder, generic).
-  - Provides audio feedback, short date formatting, overdue detection, and CSV download.
+  - Provides audio feedback, optimized short date formatting, overdue detection, and CSV download.
 
 - Staged queue storage (`stagedQueueStorage.ts`)
   - Persists staged items and active queue metadata in IndexedDB.
   - Validates stored items against `BatchStagedItem` shape before restoring.
   - Batches writes and tracks pending QR tempId across sessions.
 
-- **New**: List filtering and sorting utilities (`listQuery.ts`, `listSort.ts`)
+- List filtering and sorting utilities (`listQuery.ts`, `listSort.ts`)
   - `matchesSearch()` performs case-insensitive substring matching across multiple fields.
   - `sortRows()` provides stable sorting with empty value handling and numeric/locale-aware comparison.
   - `flipSort()` manages sort state toggling with default directions.
   - Sort column definitions provide centralized configuration for server and client consistency.
 
-- **New**: ListControls component library (`ListControls.tsx`)
+- ListControls component library (`ListControls.tsx`)
   - `ListToolbar` provides search input with clear button and result counts.
   - `SortableTh` creates accessible sortable table headers with visual indicators.
   - `SortSelect` offers dropdown-based sorting with direction toggle.
@@ -146,7 +146,7 @@ LC --> LQ
 - [imageUtils.ts:120-210](file://src/lib/imageUtils.ts#L120-L210)
 - [imageUtils.ts:217-253](file://src/lib/imageUtils.ts#L217-L253)
 - [imageUtils.ts:300-436](file://src/lib/imageUtils.ts#L300-L436)
-- [imageUtils.ts:438-475](file://src/lib/imageUtils.ts#L438-L475)
+- [imageUtils.ts:438-477](file://src/lib/imageUtils.ts#L438-L477)
 - [stagedQueueStorage.ts:24-80](file://src/lib/stagedQueueStorage.ts#L24-L80)
 - [stagedQueueStorage.ts:115-154](file://src/lib/stagedQueueStorage.ts#L115-L154)
 - [stagedQueueStorage.ts:156-209](file://src/lib/stagedQueueStorage.ts#L156-L209)
@@ -219,10 +219,10 @@ Responsibilities:
 
 Key behaviors:
 - `request<T>()` centralizes header injection and error throwing.
-- Query builders now use URLSearchParams for consistent parameter handling.
-- **Enhanced**: `getCirculationLogs()` accepts an options object with search, sortBy, and sortDir parameters.
+- Query builders use URLSearchParams for consistent parameter handling.
+- `getCirculationLogs()` accepts an options object with search, sortBy, and sortDir parameters.
 - Training endpoints require an `x-training-token` header.
-- **Type safety**: `BinderQueryParams.sortBy` now uses `BinderSortKey` type for compile-time validation.
+- `BinderQueryParams.sortBy` uses `BinderSortKey` type for compile-time validation.
 
 Usage example paths:
 - Engine warmup and config: [api.ts:97-114](file://src/lib/api.ts#L97-L114)
@@ -230,7 +230,7 @@ Usage example paths:
 - Duplicate check and batch commit: [api.ts:207-248](file://src/lib/api.ts#L207-L248)
 - Binder updates and circulation: [api.ts:250-296](file://src/lib/api.ts#L250-L296)
 - Locations/categories/audits/reports: [api.ts:298-402](file://src/lib/api.ts#L298-L402)
-- **Enhanced circulation logs**: [api.ts:350-361](file://src/lib/api.ts#L350-L361)
+- Circulation logs: [api.ts:350-361](file://src/lib/api.ts#L350-L361)
 
 Integration with React:
 - `App.tsx` loads locations, categories, and binders via `api.getLocations`, `api.getCategories`, and `api.getBinders`.
@@ -270,7 +270,7 @@ Responsibilities:
 - Compress uploaded images and video frames to JPEG with size limits.
 - Generate sample binder covers, stickered covers, and shelf cards.
 - Decode QR codes from images and parse Folio payloads.
-- Provide audio feedback, date formatting, overdue detection, and CSV export.
+- Provide audio feedback, optimized date formatting, overdue detection, and CSV export.
 
 Key functions:
 - `compressCoverImage(source, maxDimension, quality)` returns `{ dataUrl, base64, mimeType }`.
@@ -282,21 +282,24 @@ Key functions:
 - `playIntakeTone(kind)` plays success/shelf-switch/warning tones.
 - `isBinderOverdue(status, dueDate)` determines overdue status.
 - `downloadCsv(filename, headers, rows)` exports CSV files.
+- `formatShortDateTime(iso)` formats timestamps using a module-level `Intl.DateTimeFormat` instance for improved performance.
 
 Usage example paths:
 - Compression and frame capture: [imageUtils.ts:12-74](file://src/lib/imageUtils.ts#L12-L74)
 - Sample cover generation: [imageUtils.ts:120-210](file://src/lib/imageUtils.ts#L120-L210)
 - QR parsing and decoding: [imageUtils.ts:217-253](file://src/lib/imageUtils.ts#L217-L253)
 - Stickered cover and shelf card generation: [imageUtils.ts:300-436](file://src/lib/imageUtils.ts#L300-L436)
-- Overdue detection and CSV export: [imageUtils.ts:438-475](file://src/lib/imageUtils.ts#L438-L475)
+- Overdue detection and CSV export: [imageUtils.ts:454-477](file://src/lib/imageUtils.ts#L454-L477)
+- Optimized short date formatting: [imageUtils.ts:438-452](file://src/lib/imageUtils.ts#L438-L452)
 
 Integration with React:
-- `BatchScannerView.tsx` imports and uses compression, frame capture, sample generation, QR parsing, and audio feedback throughout capture and staging logic.
+- `BatchScannerView.tsx` imports and uses compression, frame capture, sample generation, QR parsing, audio feedback, and timestamp formatting throughout capture, staging, and display logic.
 
 Error management:
 - Canvas context unavailability throws errors.
 - Image decode failures reject promises.
 - Audio playback errors are caught and ignored to respect autoplay policies.
+- Invalid ISO inputs return the original string instead of failing formatting.
 
 ```mermaid
 flowchart TD
@@ -316,7 +319,7 @@ Extract --> Return["Return {dataUrl, base64, mimeType}"]
 - [imageUtils.ts:120-210](file://src/lib/imageUtils.ts#L120-L210)
 - [imageUtils.ts:217-253](file://src/lib/imageUtils.ts#L217-L253)
 - [imageUtils.ts:300-436](file://src/lib/imageUtils.ts#L300-L436)
-- [imageUtils.ts:438-475](file://src/lib/imageUtils.ts#L438-L475)
+- [imageUtils.ts:438-477](file://src/lib/imageUtils.ts#L438-L477)
 - [BatchScannerView.tsx:20-35](file://src/components/BatchScannerView.tsx#L20-L35)
 - [BatchScannerView.tsx:776-835](file://src/components/BatchScannerView.tsx#L776-L835)
 
@@ -380,7 +383,7 @@ Skip --> End
 - [BatchScannerView.tsx:241-258](file://src/components/BatchScannerView.tsx#L241-L258)
 - [BatchScannerView.tsx:341-377](file://src/components/BatchScannerView.tsx#L341-L377)
 
-### **New**: List Filtering and Sorting Utilities
+### List Filtering and Sorting Utilities
 Responsibilities:
 - Provide consistent in-memory filtering and sorting for React list views.
 - Handle search queries across multiple fields with case-insensitive matching.
@@ -436,7 +439,7 @@ Stable --> Result["Return sorted array"]
 - [LocationsView.tsx:5-6](file://src/components/LocationsView.tsx#L5-L6)
 - [LocationsView.tsx:70-112](file://src/components/LocationsView.tsx#L70-L112)
 
-### **New**: Sort Column Definitions
+### Sort Column Definitions
 Responsibilities:
 - Provide centralized sort column metadata shared between server and client.
 - Define SQL expressions for server-side sorting.
@@ -462,7 +465,7 @@ Client integration:
 - [CirculationView.tsx:13-14](file://src/components/CirculationView.tsx#L13-L14)
 - [api.ts:16](file://src/lib/api.ts#L16)
 
-### **New**: ListControls Component Library
+### ListControls Component Library
 Responsibilities:
 - Provide reusable React components for consistent list user interfaces.
 - Implement accessible search inputs with clear functionality.
@@ -503,12 +506,12 @@ Integration with React:
 ## Dependency Analysis
 - `BatchScannerView.tsx` depends on:
   - `api.ts` for engine config, warmup, OCR, stickers, duplicates, and commit.
-  - `imageUtils.ts` for compression, frame capture, sample generation, QR parsing, and audio feedback.
+  - `imageUtils.ts` for compression, frame capture, sample generation, QR parsing, audio feedback, and timestamp formatting.
   - `stagedQueueStorage.ts` for hydration and persistence.
   - `ListControls.tsx` for toolbar and sort select components.
   - `types.ts` for shared shapes like `BatchStagedItem`, `Binder`, `LocationItem`, `CategoryItem`.
 - `App.tsx` depends on `api.ts` for reference data loading and `listSort.ts` for sort column definitions.
-- **New**: Data view components depend on:
+- Data view components depend on:
   - `listQuery.ts` for filtering and sorting logic.
   - `listSort.ts` for sort column metadata.
   - `ListControls.tsx` for UI components.
@@ -560,11 +563,15 @@ API --> SRV["server.ts"]
   - Robust decoding tries multiple widths to improve reliability on large flatbed scans.
 - Server-side validation:
   - Cover images are validated for MIME and size before processing.
-- **New**: List filtering and sorting:
+- List filtering and sorting:
   - Uses `useMemo` hooks to optimize filtering and sorting computations.
   - Stable sorting maintains original order for equal values.
   - Empty value handling ensures consistent sort behavior.
   - Locale-aware string comparison provides natural sorting for international text.
+- Timestamp formatting:
+  - `formatShortDateTime()` caches a single `Intl.DateTimeFormat` instance at module scope to avoid repeated formatter construction during high-frequency rendering.
+  - Normalizes mixed ISO and space-separated strings before formatting.
+  - Returns a neutral placeholder for missing values and falls back to the original string for invalid dates.
 
 [No sources needed since this section provides general guidance]
 
@@ -580,11 +587,14 @@ Common issues and resolutions:
   - Another tab may hold the database lock; close other tabs or restart the app.
 - Unsupported image format:
   - Server accepts JPEG, PNG, WebP; ensure client sends one of these MIME types.
-- **New**: List filtering issues:
+- List filtering issues:
   - Search not working: Verify `matchesSearch()` receives string fields; non-string values are skipped.
   - Sort not applying: Ensure accessor functions return comparable values and sort keys exist in accessors object.
   - Sort direction not toggling: Check that `flipSort()` receives correct default directions for each column.
   - UI components not rendering: Verify prop types match component expectations and className overrides don't break layout.
+- Timestamp formatting issues:
+  - Unexpected output: Confirm input is a valid ISO string or space-separated datetime; invalid values fall back to the original string.
+  - Performance concerns: Formatting uses a shared `Intl.DateTimeFormat` instance to minimize allocation overhead.
 
 **Section sources**
 - [BatchScannerView.tsx:464-473](file://src/components/BatchScannerView.tsx#L464-L473)
@@ -595,14 +605,15 @@ Common issues and resolutions:
 - [server.ts:764-795](file://server.ts#L764-L795)
 - [listQuery.ts:17-84](file://src/lib/listQuery.ts#L17-L84)
 - [ListControls.tsx:17-200](file://src/components/ListControls.tsx#L17-L200)
+- [imageUtils.ts:438-452](file://src/lib/imageUtils.ts#L438-L452)
 
 ## Conclusion
 These utilities provide a robust foundation for binder cover intake and consistent list management:
 - The API client standardizes requests, responses, and error handling with enhanced query parameter support.
-- Image utilities streamline compression, QR handling, sample generation, and user feedback.
+- Image utilities streamline compression, QR handling, sample generation, user feedback, and efficient timestamp formatting.
 - Staged queue storage ensures durability and consistency across sessions.
-- **New**: List filtering and sorting utilities provide consistent search, sort, and filter functionality across all views with stable, locale-aware comparisons.
-- **New**: ListControls component library offers reusable UI components for consistent user interfaces.
+- List filtering and sorting utilities provide consistent search, sort, and filter functionality across all views with stable, locale-aware comparisons.
+- ListControls component library offers reusable UI components for consistent user interfaces.
 Together, they enable efficient, reliable batch operations and data management integrated seamlessly with React components.
 
 [No sources needed since this section summarizes without analyzing specific files]

@@ -1,1 +1,0 @@
-Provides view-keyed, localStorage-backed load/save helpers for filter/search/sort state across DocClassifier list views, with safe fallbacks when storage is unavailable.

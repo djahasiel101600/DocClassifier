@@ -1,1 +1,0 @@
-FastAPI surface exposing health, warmup, image processing, training and lexicon endpoints for the DocClassifier OCR engine.

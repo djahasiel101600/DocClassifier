@@ -1,1 +1,0 @@
-Root React application that mounts the DOM, defines global typography and print styles, and hosts the sidebar + top-bar shell routing to all feature views.

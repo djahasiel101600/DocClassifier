@@ -1,1 +1,0 @@
-Start the service with `uvicorn engine.app:app --host 127.0.0.1 --port 8100`; `load_dotenv()` in `app.py` must run before the router import so `ENGINE_DATASET_DIR` and other `ENGINE_*` env vars are present when the engine singleton is first built.
